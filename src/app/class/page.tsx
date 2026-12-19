@@ -19,6 +19,7 @@ import { ClassChat } from '@/components/ClassChat';
 import { useProgress } from '@/components/ProgressProvider';
 import { getSupabaseClient } from '@/lib/supabase/client';
 import { uiErrorMessage } from '@/lib/errors';
+import { DEFAULT_CLASS_RULES } from '@/lib/classRules';
 import { formatShortDate, modeLabel, percent, scoreTone } from '@/lib/attempts';
 import type { AttemptMode, ClassGroup, ClassMemberSummary } from '@/types';
 
@@ -67,6 +68,9 @@ export default function ClassPage() {
     displayName,
     dataSource,
     syncError,
+    isAdmin,
+    isBanned,
+    banReason,
     updateDisplayName,
   } = useProgress();
 
@@ -74,6 +78,7 @@ export default function ClassPage() {
   const [membersByGroup, setMembersByGroup] = useState<Record<string, ClassMemberSummary[]>>({});
   const [loadingGroups, setLoadingGroups] = useState(true);
   const [groupsError, setGroupsError] = useState<string | null>(null);
+  const [rulesBody, setRulesBody] = useState(DEFAULT_CLASS_RULES);
   const [actionError, setActionError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -210,6 +215,33 @@ export default function ClassPage() {
     return () => window.clearTimeout(timer);
   }, [loadGroups, ready, supabaseEnabled, user]);
 
+  useEffect(() => {
+    if (!ready) return;
+    let cancelled = false;
+    const loadRules = async () => {
+      const supabase = getSupabaseClient();
+      if (!supabase) {
+        if (!cancelled) setRulesBody(DEFAULT_CLASS_RULES);
+        return;
+      }
+      const { data, error } = await supabase
+        .from('class_rules')
+        .select('body')
+        .eq('id', 1)
+        .maybeSingle();
+      if (cancelled) return;
+      const body = typeof data?.body === 'string' ? data.body.trim() : '';
+      if (!error && body) setRulesBody(body);
+    };
+    const timer = window.setTimeout(() => {
+      void loadRules();
+    }, 0);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [ready]);
+
   if (!ready) return <LoadingState label="Loading class groups…" />;
 
   const clearMessages = () => {
@@ -242,6 +274,10 @@ export default function ClassPage() {
   const handleCreate = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     clearMessages();
+    if (isBanned) {
+      setActionError('Your account is banned. You cannot create or join class groups.');
+      return;
+    }
     const cleanName = className.trim();
     if (!cleanName) {
       setActionError('Enter a name for the class group.');
@@ -269,6 +305,10 @@ export default function ClassPage() {
   const handleJoin = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     clearMessages();
+    if (isBanned) {
+      setActionError('Your account is banned. You cannot create or join class groups.');
+      return;
+    }
     const code = joinCode.trim().toUpperCase();
     if (!code) {
       setActionError('Enter the join code from your class group.');
@@ -338,10 +378,31 @@ export default function ClassPage() {
     </div>
   );
 
+  const rulesCard = (
+    <section className="card class-rules-card" aria-label="Class rules">
+      <div className="class-rules-head">
+        <span className="class-icon class-icon-amber">
+          <Users size={20} aria-hidden="true" />
+        </span>
+        <div>
+          <h2>Class rules</h2>
+          <p>These rules apply to every class group and chat room.</p>
+        </div>
+      </div>
+      <p className="class-rules-body">{rulesBody}</p>
+      {isAdmin ? (
+        <Link href="/admin" className="link-more">
+          Edit rules in the admin area
+        </Link>
+      ) : null}
+    </section>
+  );
+
   if (!supabaseEnabled) {
     return (
       <div>
         {pageHead}
+        {rulesCard}
         <div className="card empty-state class-setup-card">
           <span className="empty-icon">
             <Users size={30} aria-hidden="true" />
@@ -379,6 +440,7 @@ export default function ClassPage() {
     return (
       <div>
         {pageHead}
+        {rulesCard}
         <div className="card empty-state">
           <span className="empty-icon">
             <Users size={30} aria-hidden="true" />
@@ -407,6 +469,20 @@ export default function ClassPage() {
   return (
     <div>
       {pageHead}
+      {rulesCard}
+
+      {isBanned ? (
+        <div className="banner banner-error" role="alert">
+          <XCircle size={19} aria-hidden="true" />
+          <div className="banner-body">
+            <strong>Your account is banned.</strong>
+            <span>
+              You cannot post class messages or create or join class groups.
+              {banReason ? ` Reason: ${banReason}.` : ''} Ask a class admin to unban you.
+            </span>
+          </div>
+        </div>
+      ) : null}
 
       {syncError ? (
         <div className="banner banner-error" role="alert">
@@ -490,8 +566,13 @@ export default function ClassPage() {
               autoCapitalize="characters"
               autoComplete="off"
               spellCheck={false}
+              disabled={isBanned}
             />
-            <button type="submit" className="btn btn-primary" disabled={busyAction === 'join'}>
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={busyAction === 'join' || isBanned}
+            >
               {busyAction === 'join' ? 'Joining…' : 'Join group'}
             </button>
           </form>
@@ -520,8 +601,13 @@ export default function ClassPage() {
               onChange={(event) => setClassName(event.target.value)}
               placeholder="e.g. FR Tuesday Group"
               autoComplete="off"
+              disabled={isBanned}
             />
-            <button type="submit" className="btn btn-primary" disabled={busyAction === 'create'}>
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={busyAction === 'create' || isBanned}
+            >
               {busyAction === 'create' ? 'Creating…' : 'Create group'}
             </button>
           </form>

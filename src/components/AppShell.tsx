@@ -11,6 +11,7 @@ import {
   LogIn,
   LogOut,
   RotateCcw,
+  ShieldCheck,
   Timer,
   Users,
 } from 'lucide-react';
@@ -71,6 +72,14 @@ const NAV_ITEMS: NavItem[] = [
   },
 ];
 
+const ADMIN_NAV_ITEM: NavItem = {
+  href: '/admin',
+  label: 'Admin area',
+  shortLabel: 'Admin',
+  icon: ShieldCheck,
+  matches: (pathname) => pathname === '/admin',
+};
+
 function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return 'S';
@@ -81,7 +90,7 @@ function initials(name: string): string {
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname() ?? '/';
   const router = useRouter();
-  const { user, email, displayName, dataSource, signOut } = useProgress();
+  const { user, email, displayName, dataSource, isAdmin, signOut } = useProgress();
 
   if (pathname === '/login') {
     return <>{children}</>;
@@ -101,7 +110,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         <p className="nav-section-label">Study</p>
         <nav className="side-nav" aria-label="Main navigation">
-          {NAV_ITEMS.map((item) => {
+          {(isAdmin ? [...NAV_ITEMS, ADMIN_NAV_ITEM] : NAV_ITEMS).map((item) => {
             const Icon = item.icon;
             const active = item.matches(pathname);
             return (
@@ -153,15 +162,22 @@ export function AppShell({ children }: { children: ReactNode }) {
       <div className="main-column">
         <header className="mobile-topbar">
           <Brand />
-          <Link href="/login" className="mobile-account" aria-label="Account and sign in">
-            {user ? (
-              <span className="avatar avatar-sm">{initials(displayName)}</span>
-            ) : (
-              <span className="mobile-signin">
-                <LogIn size={16} aria-hidden="true" /> Sign in
-              </span>
-            )}
-          </Link>
+          <div className="mobile-topbar-actions">
+            {isAdmin ? (
+              <Link href="/admin" className="mobile-admin-link" aria-label="Admin area">
+                <ShieldCheck size={18} aria-hidden="true" />
+              </Link>
+            ) : null}
+            <Link href="/login" className="mobile-account" aria-label="Account and sign in">
+              {user ? (
+                <span className="avatar avatar-sm">{initials(displayName)}</span>
+              ) : (
+                <span className="mobile-signin">
+                  <LogIn size={16} aria-hidden="true" /> Sign in
+                </span>
+              )}
+            </Link>
+          </div>
         </header>
 
         <main className="page-container">{children}</main>

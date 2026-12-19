@@ -1,4 +1,4 @@
--- Reconcile · ACCA FR practice
+-- Reconcile · ACCA practice (FR and TX-UK)
 -- Supabase schema, Row Level Security and helper functions.
 --
 -- How to use:
@@ -7,6 +7,8 @@
 --   3. Paste this whole file and press Run.
 --
 -- This script is safe to run more than once. It does not delete data.
+-- After running it, make your own account an admin with:
+--   update public.profiles set role = 'admin' where email = 'you@example.com';
 
 create extension if not exists pgcrypto;
 
@@ -17,9 +19,40 @@ create extension if not exists pgcrypto;
 create table if not exists public.profiles (
   id uuid primary key references auth.users (id) on delete cascade,
   display_name text not null default 'Student',
+  email text,
+  role text not null default 'user' check (role in ('user', 'admin')),
+  banned boolean not null default false,
+  ban_reason text,
+  banned_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+-- Add the admin columns to projects created before this update.
+alter table public.profiles add column if not exists email text;
+alter table public.profiles add column if not exists role text not null default 'user' check (role in ('user', 'admin'));
+alter table public.profiles add column if not exists banned boolean not null default false;
+alter table public.profiles add column if not exists ban_reason text;
+alter table public.profiles add column if not exists banned_at timestamptz;
+
+-- Class rules: one shared row (id = 1) that an admin can edit.
+create table if not exists public.class_rules (
+  id integer primary key default 1 check (id = 1),
+  body text not null default '1. Ask questions freely and help each other.',
+  updated_at timestamptz not null default now(),
+  updated_by uuid references auth.users (id) on delete set null
+);
+
+insert into public.class_rules (id, body)
+values (
+  1,
+  '1. Ask questions freely and help each other.
+2. Keep messages about study and the exam.
+3. No spam, no advertising and no rude language.
+4. Do not share other people''s personal details.
+5. A class admin can remove messages or ban accounts that break these rules.'
+)
+on conflict (id) do nothing;
 
 create table if not exists public.class_groups (
   id uuid primary key default gen_random_uuid(),
@@ -110,13 +143,16 @@ security definer
 set search_path = ''
 as $$
 begin
-  insert into public.profiles (id, display_name)
+  insert into public.profiles (id, display_name, email, role, banned)
   values (
     new.id,
     coalesce(
       nullif(trim(new.raw_user_meta_data ->> 'display_name'), ''),
       split_part(coalesce(new.email, 'student@example.com'), '@', 1)
-    )
+    ),
+    new.email,
+    'user',
+    false
   )
   on conflict (id) do nothing;
   return new;
@@ -129,19 +165,60 @@ create trigger on_auth_user_created
   for each row execute function public.handle_new_user();
 
 -- Create profiles for users who signed up before this script was run.
-insert into public.profiles (id, display_name)
+insert into public.profiles as p (id, display_name, email)
 select
   u.id,
   coalesce(
     nullif(trim(u.raw_user_meta_data ->> 'display_name'), ''),
     split_part(coalesce(u.email, 'student@example.com'), '@', 1)
-  )
+  ),
+  u.email
 from auth.users u
-on conflict (id) do nothing;
+on conflict (id) do update
+  set email = coalesce(p.email, excluded.email);
+
+-- Keep emails up to date for existing profiles.
+update public.profiles p
+set email = u.email
+from auth.users u
+where p.id = u.id
+  and (p.email is null or p.email is distinct from u.email);
 
 -- ---------------------------------------------------------------------------
 -- Security helper functions
 -- ---------------------------------------------------------------------------
+
+-- True when the signed-in user is an admin.
+create or replace function public.is_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.profiles
+    where id = (select auth.uid())
+      and role = 'admin'
+  );
+$$;
+
+-- True when the signed-in user is banned.
+create or replace function public.is_banned()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.profiles
+    where id = (select auth.uid())
+      and banned = true
+  );
+$$;
 
 -- True when the signed-in user is a member of the given class group.
 create or replace function public.is_class_member(p_group_id uuid)
@@ -195,6 +272,10 @@ begin
     raise exception 'You must be signed in.';
   end if;
 
+  if public.is_banned() then
+    raise exception 'Your account is banned. You cannot create or join class groups.';
+  end if;
+
   if char_length(v_name) < 1 or char_length(v_name) > 60 then
     raise exception 'Class name is required (maximum 60 characters).';
   end if;
@@ -228,6 +309,10 @@ declare
 begin
   if auth.uid() is null then
     raise exception 'You must be signed in.';
+  end if;
+
+  if public.is_banned() then
+    raise exception 'Your account is banned. You cannot create or join class groups.';
   end if;
 
   select * into v_group
@@ -271,11 +356,48 @@ begin
 end;
 $$;
 
+-- Admin action: ban or unban an account. Only admins can call this.
+create or replace function public.admin_set_ban(
+  p_user_id uuid,
+  p_banned boolean,
+  p_reason text default null
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_banned boolean := coalesce(p_banned, false);
+  v_reason text := nullif(trim(coalesce(p_reason, '')), '');
+begin
+  if auth.uid() is null or not public.is_admin() then
+    raise exception 'Only an admin can ban or unban users.';
+  end if;
+
+  if p_user_id = auth.uid() then
+    raise exception 'You cannot ban your own admin account.';
+  end if;
+
+  if not exists (select 1 from public.profiles where id = p_user_id) then
+    raise exception 'User not found.';
+  end if;
+
+  update public.profiles
+  set banned = v_banned,
+      ban_reason = case when v_banned then coalesce(v_reason, 'Banned by admin') else null end,
+      banned_at = case when v_banned then now() else null end,
+      updated_at = now()
+  where id = p_user_id;
+end;
+$$;
+
 -- ---------------------------------------------------------------------------
 -- Row Level Security
 -- ---------------------------------------------------------------------------
 
 alter table public.profiles enable row level security;
+alter table public.class_rules enable row level security;
 alter table public.class_groups enable row level security;
 alter table public.class_members enable row level security;
 alter table public.attempts enable row level security;
@@ -283,8 +405,35 @@ alter table public.attempt_answers enable row level security;
 alter table public.review_queue enable row level security;
 alter table public.messages enable row level security;
 
+-- Remove any existing policies on these tables first, so old or renamed policies
+-- cannot stay behind and weaken the rules. Run the script as the table owner (SQL Editor).
+do $$
+declare
+  r record;
+begin
+  for r in
+    select schemaname, tablename, policyname
+    from pg_policies
+    where schemaname = 'public'
+      and tablename in (
+        'profiles',
+        'class_rules',
+        'class_groups',
+        'class_members',
+        'attempts',
+        'attempt_answers',
+        'review_queue',
+        'messages'
+      )
+  loop
+    execute format('drop policy if exists %I on %I.%I', r.policyname, r.schemaname, r.tablename);
+  end loop;
+end
+$$;
+
 -- Table privileges (Supabase grants broad defaults, so reset and grant only what is needed).
 revoke all on table public.profiles from anon, authenticated;
+revoke all on table public.class_rules from anon, authenticated;
 revoke all on table public.class_groups from anon, authenticated;
 revoke all on table public.class_members from anon, authenticated;
 revoke all on table public.attempts from anon, authenticated;
@@ -292,26 +441,45 @@ revoke all on table public.attempt_answers from anon, authenticated;
 revoke all on table public.review_queue from anon, authenticated;
 revoke all on table public.messages from anon, authenticated;
 
-grant select, insert, update on table public.profiles to authenticated;
-grant select on table public.class_groups to authenticated;
-grant select on table public.class_members to authenticated;
+-- Profiles: users can read their profile, insert it once and change only display_name.
+-- Admins can read every profile. Role, banned and ban_reason are changed by SQL or the admin RPC only.
+grant select on table public.profiles to authenticated;
+grant insert (id, display_name) on table public.profiles to authenticated;
+grant update (display_name) on table public.profiles to authenticated;
+
+-- Class rules: everyone can read the rules. Only admins can update them (checked by RLS).
+grant select on table public.class_rules to anon, authenticated;
+grant update on table public.class_rules to authenticated;
+
+grant select, update, delete on table public.class_groups to authenticated;
+grant select, delete on table public.class_members to authenticated;
 grant select, insert, update, delete on table public.attempts to authenticated;
 grant select, insert on table public.attempt_answers to authenticated;
 grant select, insert, update, delete on table public.review_queue to authenticated;
-grant select, insert on table public.messages to authenticated;
+grant select, insert, delete on table public.messages to authenticated;
 
--- Profiles: read your own row and the rows of people in your class groups.
+-- Profiles: read your own row and the rows of people in your class groups. Admins read all.
 drop policy if exists "profiles_select_self_or_classmates" on public.profiles;
 create policy "profiles_select_self_or_classmates"
   on public.profiles for select
   to authenticated
   using ((select auth.uid()) = id or public.shares_class_with(id));
 
+drop policy if exists "profiles_select_admin" on public.profiles;
+create policy "profiles_select_admin"
+  on public.profiles for select
+  to authenticated
+  using (public.is_admin());
+
 drop policy if exists "profiles_insert_self" on public.profiles;
 create policy "profiles_insert_self"
   on public.profiles for insert
   to authenticated
-  with check ((select auth.uid()) = id);
+  with check (
+    (select auth.uid()) = id
+    and role = 'user'
+    and banned = false
+  );
 
 drop policy if exists "profiles_update_self" on public.profiles;
 create policy "profiles_update_self"
@@ -320,19 +488,64 @@ create policy "profiles_update_self"
   using ((select auth.uid()) = id)
   with check ((select auth.uid()) = id);
 
--- Class groups: members can read their groups. Writes happen only through the functions above.
+-- Class rules: readable by everyone, writable only by admins.
+drop policy if exists "class_rules_select_all" on public.class_rules;
+create policy "class_rules_select_all"
+  on public.class_rules for select
+  to anon, authenticated
+  using (true);
+
+drop policy if exists "class_rules_update_admin" on public.class_rules;
+create policy "class_rules_update_admin"
+  on public.class_rules for update
+  to authenticated
+  using (public.is_admin())
+  with check (public.is_admin());
+
+-- Class groups: members can read their groups. Admins can read, rename and delete any group.
 drop policy if exists "class_groups_select_members" on public.class_groups;
 create policy "class_groups_select_members"
   on public.class_groups for select
   to authenticated
   using (public.is_class_member(id));
 
--- Class members: members can see who is in their groups. Writes happen through the functions above.
+drop policy if exists "class_groups_select_admin" on public.class_groups;
+create policy "class_groups_select_admin"
+  on public.class_groups for select
+  to authenticated
+  using (public.is_admin());
+
+drop policy if exists "class_groups_update_admin" on public.class_groups;
+create policy "class_groups_update_admin"
+  on public.class_groups for update
+  to authenticated
+  using (public.is_admin())
+  with check (public.is_admin());
+
+drop policy if exists "class_groups_delete_admin" on public.class_groups;
+create policy "class_groups_delete_admin"
+  on public.class_groups for delete
+  to authenticated
+  using (public.is_admin());
+
+-- Class members: members can see who is in their groups. Admins can see all and remove members.
 drop policy if exists "class_members_select_group" on public.class_members;
 create policy "class_members_select_group"
   on public.class_members for select
   to authenticated
   using (public.is_class_member(group_id));
+
+drop policy if exists "class_members_select_admin" on public.class_members;
+create policy "class_members_select_admin"
+  on public.class_members for select
+  to authenticated
+  using (public.is_admin());
+
+drop policy if exists "class_members_delete_admin" on public.class_members;
+create policy "class_members_delete_admin"
+  on public.class_members for delete
+  to authenticated
+  using (public.is_admin());
 
 -- Attempts: you can read and change your own. Classmates can read your attempt summaries.
 drop policy if exists "attempts_select_own_or_class" on public.attempts;
@@ -365,7 +578,7 @@ drop policy if exists "attempt_answers_select_own" on public.attempt_answers;
 create policy "attempt_answers_select_own"
   on public.attempt_answers for select
   to authenticated
-  using ((select auth.uid()) = user_id);
+  using (((select auth.uid()) = user_id));
 
 drop policy if exists "attempt_answers_insert_own" on public.attempt_answers;
 create policy "attempt_answers_insert_own"
@@ -390,11 +603,18 @@ create policy "review_queue_own"
   with check ((select auth.uid()) = user_id);
 
 -- Class chat: members can read the messages of their own groups and post as themselves.
+-- Banned users cannot post. Admins can read every message and delete any message.
 drop policy if exists "messages_select_class_members" on public.messages;
 create policy "messages_select_class_members"
   on public.messages for select
   to authenticated
   using (public.is_class_member(group_id));
+
+drop policy if exists "messages_select_admin" on public.messages;
+create policy "messages_select_admin"
+  on public.messages for select
+  to authenticated
+  using (public.is_admin());
 
 drop policy if exists "messages_insert_class_members" on public.messages;
 create policy "messages_insert_class_members"
@@ -403,21 +623,34 @@ create policy "messages_insert_class_members"
   with check (
     (select auth.uid()) = user_id
     and public.is_class_member(group_id)
+    and not public.is_banned()
   );
+
+drop policy if exists "messages_delete_admin" on public.messages;
+create policy "messages_delete_admin"
+  on public.messages for delete
+  to authenticated
+  using (public.is_admin());
 
 -- ---------------------------------------------------------------------------
 -- Function execute privileges
 -- ---------------------------------------------------------------------------
 
 revoke all on function public.handle_new_user() from public, anon, authenticated;
+revoke all on function public.is_admin() from public, anon, authenticated;
+revoke all on function public.is_banned() from public, anon, authenticated;
 revoke all on function public.is_class_member(uuid) from public, anon, authenticated;
 revoke all on function public.shares_class_with(uuid) from public, anon, authenticated;
 revoke all on function public.create_class(text) from public, anon, authenticated;
 revoke all on function public.join_class(text) from public, anon, authenticated;
 revoke all on function public.leave_class(uuid) from public, anon, authenticated;
+revoke all on function public.admin_set_ban(uuid, boolean, text) from public, anon, authenticated;
 
+grant execute on function public.is_admin() to authenticated;
+grant execute on function public.is_banned() to authenticated;
 grant execute on function public.is_class_member(uuid) to authenticated;
 grant execute on function public.shares_class_with(uuid) to authenticated;
 grant execute on function public.create_class(text) to authenticated;
 grant execute on function public.join_class(text) to authenticated;
 grant execute on function public.leave_class(uuid) to authenticated;
+grant execute on function public.admin_set_ban(uuid, boolean, text) to authenticated;

@@ -182,3 +182,10 @@ export interface ClassMemberSummary {
     completedAt: string;
   } | null;
 }
+
+export type UserRole = 'user' | 'admin';
+
+export interface ClassRules {
+  body: string;
+  updatedAt: string | null;
+}

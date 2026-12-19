@@ -33,6 +33,9 @@ interface ProgressContextValue {
   displayName: string;
   dataSource: DataSource;
   syncError: string | null;
+  isAdmin: boolean;
+  isBanned: boolean;
+  banReason: string | null;
   attempts: Attempt[];
   reviewQueue: ReviewItem[];
   saveAttempt: (input: AttemptInput) => Promise<Attempt>;
@@ -200,12 +203,22 @@ interface QueueRow {
   last_wrong_at: string;
 }
 
+interface ProfileRow {
+  display_name?: string | null;
+  role?: string | null;
+  banned?: boolean | null;
+  ban_reason?: string | null;
+}
+
 export function ProgressProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [displayName, setDisplayName] = useState(DEFAULT_LOCAL_NAME);
   const [dataSource, setDataSource] = useState<DataSource>('local');
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [isBanned, setIsBanned] = useState(false);
+  const [banReason, setBanReason] = useState<string | null>(null);
   const [attempts, setAttempts] = useState<Attempt[]>([]);
   const [reviewQueue, setReviewQueue] = useState<ReviewItem[]>([]);
 
@@ -227,7 +240,7 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
     if (!supabase) return;
 
     setSyncError(null);
-    const [attemptsResult, answersResult, queueResult, profileResult] = await Promise.all([
+    const [attemptsResult, answersResult, queueResult] = await Promise.all([
       supabase
         .from('attempts')
         .select('id, paper_id, mode, topic_id, started_at, completed_at, score, total, duration_seconds')
@@ -242,13 +255,30 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
         .select('paper_id, question_id, wrong_count, last_wrong_at')
         .eq('user_id', nextUser.id)
         .order('last_wrong_at', { ascending: false }),
-      supabase.from('profiles').select('display_name').eq('id', nextUser.id).maybeSingle(),
     ]);
+
+    // Ask for the admin columns first. Fall back to the basic profile if the schema has not been re-run yet.
+    const fullProfile = await supabase
+      .from('profiles')
+      .select('display_name, role, banned, ban_reason')
+      .eq('id', nextUser.id)
+      .maybeSingle();
+    let profileData = (fullProfile.data as ProfileRow | null) ?? null;
+    let profileError = fullProfile.error;
+    if (profileError) {
+      const basicProfile = await supabase
+        .from('profiles')
+        .select('display_name')
+        .eq('id', nextUser.id)
+        .maybeSingle();
+      profileData = (basicProfile.data as ProfileRow | null) ?? null;
+      profileError = basicProfile.error;
+    }
 
     if (!mountedRef.current) return;
 
     const firstError =
-      attemptsResult.error ?? answersResult.error ?? queueResult.error ?? profileResult.error;
+      attemptsResult.error ?? answersResult.error ?? queueResult.error ?? profileError;
 
     if (firstError) {
       attemptsRef.current = [];
@@ -256,7 +286,10 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
       setAttempts([]);
       setReviewQueue([]);
       setSyncError(friendlyError(firstError));
-      setDisplayName((profileResult.data?.display_name as string | undefined) || nameFromUser(nextUser));
+      setDisplayName(profileData?.display_name || nameFromUser(nextUser));
+      setIsAdmin(false);
+      setIsBanned(false);
+      setBanReason(null);
       return;
     }
 
@@ -298,8 +331,11 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
     reviewQueueRef.current = loadedQueue;
     setAttempts(loadedAttempts);
     setReviewQueue(loadedQueue);
-    const profileName = profileResult.data?.display_name as string | undefined;
-    setDisplayName(profileName?.trim() || nameFromUser(nextUser));
+    const profileName = profileData?.display_name?.trim();
+    setDisplayName(profileName || nameFromUser(nextUser));
+    setIsAdmin(profileData?.role === 'admin');
+    setIsBanned(Boolean(profileData?.banned));
+    setBanReason(profileData?.ban_reason?.trim() || null);
   }, []);
 
   const applyUser = useCallback(
@@ -313,6 +349,9 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
         setDataSource('cloud');
         setReady(false);
         setDisplayName(nameFromUser(nextUser));
+        setIsAdmin(false);
+        setIsBanned(false);
+        setBanReason(null);
         await loadCloudData(nextUser);
         if (mountedRef.current) setReady(true);
         return;
@@ -322,6 +361,9 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
       if (!mountedRef.current) return;
       setDataSource('local');
       setSyncError(null);
+      setIsAdmin(false);
+      setIsBanned(false);
+      setBanReason(null);
       setDisplayName(readLocalName());
       commitLocal(local);
       setReady(true);
@@ -338,6 +380,9 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
       const timer = window.setTimeout(() => {
         if (cancelled) return;
         setDataSource('local');
+        setIsAdmin(false);
+        setIsBanned(false);
+        setBanReason(null);
         setDisplayName(readLocalName());
         commitLocal(readLocalState());
         setReady(true);
@@ -575,6 +620,9 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
       displayName,
       dataSource,
       syncError,
+      isAdmin,
+      isBanned,
+      banReason,
       attempts,
       reviewQueue,
       saveAttempt,
@@ -589,6 +637,9 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
       displayName,
       dataSource,
       syncError,
+      isAdmin,
+      isBanned,
+      banReason,
       attempts,
       reviewQueue,
       saveAttempt,

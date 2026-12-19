@@ -6,14 +6,26 @@ export function uiErrorMessage(error: unknown): string {
     raw = String((error as { message: unknown }).message);
   }
 
-  if (/relation .* does not exist|could not find the table|schema cache/i.test(raw)) {
-    return 'The cloud tables were not found. Run supabase/schema.sql in your Supabase project, then try again.';
+  if (/relation .* does not exist|could not find the table|schema cache|column .* does not exist/i.test(raw)) {
+    return 'The cloud tables or columns were not found. Run supabase/schema.sql in your Supabase project, then try again.';
   }
   if (/could not find the function|function .* does not exist/i.test(raw)) {
     return 'The class group functions were not found. Run supabase/schema.sql again, then try again.';
   }
   if (/Class code not found/i.test(raw)) {
     return 'No class group uses that code. Check the code and try again.';
+  }
+  if (/banned/i.test(raw)) {
+    return 'Your account is banned. You cannot post messages or create or join class groups.';
+  }
+  if (/Only an admin/i.test(raw)) {
+    return 'Only a class admin can do that.';
+  }
+  if (/cannot ban your own/i.test(raw)) {
+    return 'You cannot ban your own admin account.';
+  }
+  if (/row-level security/i.test(raw)) {
+    return 'This action is not allowed for your account. Ask a class admin if you think this is wrong.';
   }
   if (/Class name is required/i.test(raw)) {
     return 'Enter a name for the class group.';

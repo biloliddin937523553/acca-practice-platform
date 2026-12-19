@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { MessageCircle, Send, XCircle } from 'lucide-react';
+import { useProgress } from '@/components/ProgressProvider';
 import { getSupabaseClient } from '@/lib/supabase/client';
 import { uiErrorMessage } from '@/lib/errors';
 import type { ChatMessage, ClassGroup } from '@/types';
@@ -45,6 +46,7 @@ export function ClassChat({
   currentUserId: string;
   currentName: string;
 }) {
+  const { isBanned, banReason } = useProgress();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -128,6 +130,10 @@ export function ClassChat({
   const handleSend = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (sendingRef.current) return;
+    if (isBanned) {
+      setError('Your account is banned. You cannot post messages in class chat.');
+      return;
+    }
     const body = draft.trim();
     if (!body) {
       setError('Type a message before you send it.');
@@ -175,6 +181,19 @@ export function ClassChat({
         </div>
       </div>
 
+      {isBanned ? (
+        <div className="banner banner-error chat-error" role="status">
+          <XCircle size={18} aria-hidden="true" />
+          <div className="banner-body">
+            <strong>Your account is banned.</strong>
+            <span>
+              You cannot post messages in class chat.
+              {banReason ? ` Reason: ${banReason}.` : ''}
+            </span>
+          </div>
+        </div>
+      ) : null}
+
       {error ? (
         <div className="banner banner-error chat-error" role="alert">
           <XCircle size={18} aria-hidden="true" />
@@ -218,10 +237,11 @@ export function ClassChat({
           maxLength={MAX_LENGTH}
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
-          placeholder="Write a message…"
+          placeholder={isBanned ? 'Banned accounts cannot send messages' : 'Write a message…'}
           autoComplete="off"
+          disabled={isBanned}
         />
-        <button type="submit" className="btn btn-primary" disabled={sending}>
+        <button type="submit" className="btn btn-primary" disabled={sending || isBanned}>
           <Send size={16} aria-hidden="true" />
           {sending ? 'Sending…' : 'Send'}
         </button>
