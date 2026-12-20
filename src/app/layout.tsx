@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
 import './globals.css';
+import './session.css';
 import { AppShell } from '@/components/AppShell';
 import { ProgressProvider } from '@/components/ProgressProvider';
 import { StudyDataProvider } from '@/components/StudyDataProvider';
