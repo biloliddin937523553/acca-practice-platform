@@ -117,6 +117,8 @@ A browser that uses local mode cannot see progress saved in another browser. Thi
 
 - Only a signed-in admin sees the **Admin area** link in the sidebar (and a small shield icon in the mobile header).
 - A normal user who opens `/admin` directly sees a clear **Not allowed** message.
+- **All accounts:** the admin sees every registered account with its name, email, registration date, role, banned status and last activity. The list has a search box (name or email) and a sort menu (newest or oldest registration, name, last activity). Passwords cannot be viewed for security; Supabase stores them hashed.
+- **Send password reset:** each account row has a **Send password reset** button. It calls `supabase.auth.resetPasswordForEmail` and sends a link to the user's email. The link opens `/reset-password` in the app, where the user chooses a new password.
 - **Class rules:** the admin can edit a short text. It is stored in the shared `class_rules` table and shown at the top of `/class` for everyone. In local mode the default rules text is shown.
 - **Manage groups:** the admin sees every class group, can rename or delete any group, and can remove a member from a group.
 - **Messages:** the admin sees every message with the sender's name and email, can filter by user, and can delete any message. Normal class chat still refreshes every 5 seconds.
@@ -348,7 +350,7 @@ After you deploy to Vercel, add your Vercel URL there too. For example:
 
 ### How to make your account an admin
 
-1. Run `supabase/schema.sql` again in the Supabase SQL Editor. This adds the `role`, `email`, `banned`, `ban_reason` and `banned_at` columns to `profiles`, creates the `class_rules` table, and adds the admin policies and the `admin_set_ban` function. The script is safe to run again.
+1. Run `supabase/schema.sql` again in the Supabase SQL Editor. This adds the `role`, `email`, `banned`, `ban_reason` and `banned_at` columns to `profiles`, creates the `class_rules` table, and adds the admin policies and the `admin_set_ban` and `admin_list_accounts` functions. The script is safe to run again.
 2. Sign in to the app once with your account so your profile exists and has your email. Existing accounts get their email filled in when the schema runs.
 3. In the Supabase SQL Editor, run this one line with **your** account email:
 
@@ -366,6 +368,7 @@ New accounts get the role `user`. Only an admin (or the Supabase SQL Editor) can
 - `class_rules`: everyone can read the rules. Only admins can update the row.
 - `class_groups` and `class_members`: normal users keep the current behaviour (read their groups, join and leave through functions). Admins can rename, delete groups and remove members.
 - `messages`: members can read and post in their own groups. The insert policy now also checks that the user is not banned. Admins can read all messages and delete any message. Normal users cannot delete messages.
+- `admin_list_accounts`: a function that returns every account with its last activity time (latest attempt or message). Only an admin can call it. It never returns passwords.
 - `create_class` and `join_class` refuse to run for a banned user.
 
 ### Moving from local mode to an account
@@ -421,7 +424,8 @@ src/
     history/                   Score history
     attempts/[id]/             One saved session with full review
     class/                     Class group page (class rules, groups, class chat)
-    admin/                     Admin area (rules, groups, messages, bans)
+    admin/                     Admin area (accounts, rules, groups, messages, bans)
+    reset-password/            Set a new password from an email reset link
     login/                     Sign in, sign up and local-mode notice
   components/
     AppShell.tsx               Sidebar, mobile top bar and bottom navigation
@@ -448,7 +452,7 @@ scripts/validate-questions.ts  Question bank and TX-UK structure checker
 - FR mocks cover objective-test questions only. There are no FR written Section C questions or marking of written answers.
 - TX-UK Section C answers are self-marked against model answers; the app does not mark written answers automatically. The bank has one fixed set of 3 Section C questions and one fixed set of 3 Section B cases, so repeated real exam mocks reuse those cases and written questions while Section A is drawn at random.
 - TX-UK written self-marks are stored in local progress. In cloud accounts, the answer text and OT score save without the optional columns until you re-run `supabase/schema.sql`; run it again to keep self-marks in the cloud too.
-- Accounts use email and password. There is no password-reset screen in the app yet; use the Supabase dashboard if a classmate forgets a password.
+- Accounts use email and password. Passwords are stored hashed in Supabase Auth and cannot be viewed by anyone, including admins. An admin can send a password reset email from `/admin`; the user then sets a new password on `/reset-password`. For this link to work, add `https://your-site/reset-password` to **Authentication → URL Configuration → Redirect URLs** in Supabase.
 - Class groups, class chat and the admin area need Supabase. In local mode the class page explains how to turn them on, shows the two values needed (`NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`) and shows the default class rules text. The admin page explains that admin tools need Supabase and a signed-in admin.
 - The first admin is made by hand in the Supabase SQL Editor (see "How to make your account an admin"). There is no screen to change roles. A banned user can still sign in and practise questions; they are only blocked from class chat and from creating or joining groups. A ban takes effect in the database immediately and appears in the app after the user reloads or refreshes.
 - Class chat is plain text. There are no edits, deletes, reactions, attachments or direct messages yet. New messages arrive by a check every few seconds, not by a live connection.
