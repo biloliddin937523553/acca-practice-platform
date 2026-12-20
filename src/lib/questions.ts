@@ -11,28 +11,12 @@ export function getDefaultPaper(): Paper {
   return paper;
 }
 
-export function getPaperOrThrow(paperId: string = DEFAULT_PAPER_ID): Paper {
-  const paper = getPaperById(paperId);
-  if (!paper) {
-    throw new Error(`Unknown paper: ${paperId}`);
-  }
-  return paper;
-}
-
 export function getTopic(paper: Paper, topicId: string): Topic | undefined {
   return paper.topics.find((topic) => topic.id === topicId);
 }
 
 export function getPaperForTopic(topicId: string): Paper | undefined {
   return getPaperByTopicId(topicId);
-}
-
-export function getChapter(paper: Paper, topicId: string, chapterId: string) {
-  return getTopic(paper, topicId)?.chapters?.find((chapter) => chapter.id === chapterId);
-}
-
-export function getWrittenQuestion(paper: Paper, questionId: string): WrittenQuestion | undefined {
-  return paper.writtenQuestions?.find((question) => question.id === questionId);
 }
 
 /**
@@ -98,7 +82,7 @@ export function getQuestion(paper: Paper, questionId: string): Question | undefi
   return paper.questions.find((question) => question.id === questionId);
 }
 
-export function formatNumber(value: number, decimals = 0): string {
+function formatNumber(value: number, decimals = 0): string {
   return new Intl.NumberFormat('en-GB', {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
@@ -159,7 +143,7 @@ export function isCorrectAnswer(question: Question, selectedAnswer: string | nul
 }
 
 /** Shuffles an array (Fisher-Yates) without changing the input. */
-export function shuffle<T>(items: T[]): T[] {
+function shuffle<T>(items: T[]): T[] {
   const copy = [...items];
   for (let i = copy.length - 1; i > 0; i -= 1) {
     const j = Math.floor(Math.random() * (i + 1));

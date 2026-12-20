@@ -1,4 +1,4 @@
-import type { Attempt, AttemptAnswer, AttemptMode, Paper, Question } from '@/types';
+import type { Attempt, AttemptAnswer, AttemptMode, Paper } from '@/types';
 
 export const MODE_LABELS: Record<AttemptMode, string> = {
   practice: 'Practice',
@@ -138,11 +138,4 @@ export function paperProgress(paper: Paper, allAttempts: Attempt[]): PaperProgre
       : 0,
     topics,
   };
-}
-
-export function getQuestionsForAttempt(paper: Paper, attempt: Attempt): Question[] {
-  const byId = new Map(paper.questions.map((question) => [question.id, question]));
-  return attempt.answers
-    .map((answer) => byId.get(answer.questionId))
-    .filter((question): question is Question => Boolean(question));
 }

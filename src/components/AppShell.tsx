@@ -92,7 +92,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const { user, email, displayName, dataSource, isAdmin, signOut } = useProgress();
 
-  if (pathname === '/login') {
+  if (pathname === '/login' || pathname === '/reset-password') {
     return <>{children}</>;
   }
 
