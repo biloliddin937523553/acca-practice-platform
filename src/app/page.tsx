@@ -101,7 +101,7 @@ export default function DashboardPage() {
           </span>
           <span className="paper-quick-main">
             <strong>Study Hub</strong>
-            <small>FR and TX study text chapters · FR book private to admin</small>
+            <small>FR and TX revision notes · flashcards · chapter quizzes · private notes</small>
           </span>
           <ArrowRight size={17} aria-hidden="true" />
         </Link>
