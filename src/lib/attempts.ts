@@ -68,6 +68,22 @@ export function formatDuration(totalSeconds: number): string {
   return `${hours}h ${minutes % 60}m`;
 }
 
+/** Human-readable relative time for admin lists and audit entries. */
+export function formatRelativeTime(iso: string | null | undefined): string {
+  if (!iso) return 'never';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return 'never';
+  const seconds = Math.floor((Date.now() - date.getTime()) / 1000);
+  if (seconds < 30) return 'just now';
+  if (seconds < 90) return '1 minute ago';
+  if (seconds < 3600) return `${Math.floor(seconds / 60)} minutes ago`;
+  if (seconds < 7200) return '1 hour ago';
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)} hours ago`;
+  if (seconds < 172800) return '1 day ago';
+  if (seconds < 604800) return `${Math.floor(seconds / 86400)} days ago`;
+  return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
 /** Returns the most recent answer for each question (attempts must be newest first). */
 export function latestAnswersByQuestion(attempts: Attempt[]): Map<string, AttemptAnswer> {
   const sorted = [...attempts].sort(

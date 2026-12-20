@@ -5,7 +5,9 @@ import { FileText, Trash2, Upload } from 'lucide-react';
 import { useProgress } from '@/components/ProgressProvider';
 import { formatDateTime } from '@/lib/attempts';
 import { uiErrorMessage } from '@/lib/errors';
+import { logAdminAction } from '@/lib/adminAudit';
 import { getSupabaseClient } from '@/lib/supabase/client';
+import { useConfirm } from '@/app/admin/useConfirm';
 import {
   STUDY_BUCKET,
   STUDY_MAX_UPLOAD_BYTES,
@@ -48,7 +50,9 @@ export function StudyBookManager({ paper }: { paper: StudyPaperId }) {
   const [busy, setBusy] = useState<'upload' | 'remove' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [auditWarning, setAuditWarning] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const { confirm, dialog: confirmDialog } = useConfirm();
 
   const canManage = ready && supabaseEnabled && Boolean(user) && isAdmin;
   const code = studyPaperCode(paper);
@@ -140,6 +144,22 @@ export function StudyBookManager({ paper }: { paper: StudyPaperId }) {
 
       setRow(data as StudyBookRow);
       setNotice(`${code} study book saved. Only admins can open the book pages.`);
+      try {
+        const auditError = await logAdminAction({
+          action: 'study_book_upload',
+          targetType: 'study_book',
+          targetId: paper,
+          targetLabel: (data as StudyBookRow)?.original_name ?? file.name,
+          detail: {
+            paper_id: paper,
+            file_path: path,
+            original_name: file.name,
+          },
+        });
+        if (auditError) setAuditWarning(`Book saved, but audit log was not recorded: ${auditError}`);
+      } catch {
+        // logAdminAction already returns errors; this is defensive only.
+      }
     } catch (caught) {
       setError(uploadErrorMessage(caught));
     } finally {
@@ -149,14 +169,14 @@ export function StudyBookManager({ paper }: { paper: StudyPaperId }) {
 
   const handleRemove = async () => {
     if (!row || busy) return;
-    if (
-      typeof window !== 'undefined' &&
-      !window.confirm(
-        `Remove the ${code} study book? The PDF will be deleted from private storage and the Study Hub will show no book for ${code}.`,
-      )
-    ) {
-      return;
-    }
+    const ok = await confirm({
+      id: `remove-study-book-${paper}`,
+      title: `Remove the ${code} study book?`,
+      message: `The PDF will be deleted from private storage and the Study Hub will show no book for ${code}.`,
+      destructive: true,
+      confirmLabel: 'Remove',
+    });
+    if (ok === null) return;
 
     const supabase = getSupabaseClient();
     if (!supabase) {
@@ -181,6 +201,18 @@ export function StudyBookManager({ paper }: { paper: StudyPaperId }) {
 
       setRow(null);
       setNotice(`Removed the ${code} study book.`);
+      try {
+        const auditError = await logAdminAction({
+          action: 'study_book_remove',
+          targetType: 'study_book',
+          targetId: paper,
+          targetLabel: row.original_name ?? row.file_path,
+          detail: { paper_id: paper, file_path: row.file_path, original_name: row.original_name },
+        });
+        if (auditError) setAuditWarning(`Book removed, but audit log was not recorded: ${auditError}`);
+      } catch {
+        // defensive
+      }
     } catch (caught) {
       setError(`The study book could not be removed. ${uiErrorMessage(caught)}`);
     } finally {
@@ -190,6 +222,7 @@ export function StudyBookManager({ paper }: { paper: StudyPaperId }) {
 
   return (
     <div className="study-book-manager">
+      {confirmDialog}
       <div className="study-book-manager-head">
         <span className="study-book-code">{code}</span>
         <div>
@@ -251,6 +284,11 @@ export function StudyBookManager({ paper }: { paper: StudyPaperId }) {
         website.
       </p>
 
+      {auditWarning ? (
+        <p className="study-book-msg study-book-msg-warn" role="status">
+          {auditWarning}
+        </p>
+      ) : null}
       {error ? (
         <p className="study-book-msg study-book-msg-error" role="alert">
           {error}

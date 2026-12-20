@@ -436,6 +436,12 @@ begin
     raise exception 'User not found.';
   end if;
 
+  if v_banned
+     and exists (select 1 from public.profiles where id = p_user_id and role = 'admin')
+     and (select count(*) from public.profiles where role = 'admin') <= 1 then
+    raise exception 'Cannot ban the last admin account.';
+  end if;
+
   update public.profiles
   set banned = v_banned,
       ban_reason = case when v_banned then coalesce(v_reason, 'Banned by admin') else null end,
@@ -445,8 +451,9 @@ begin
 end;
 $$;
 
--- Admin action: list every registered account with its last activity time.
+-- Admin action: list every registered account with activity insights.
 -- Only admins can call this. Passwords are never part of this result.
+drop function if exists public.admin_list_accounts();
 create or replace function public.admin_list_accounts()
 returns table (
   id uuid,
@@ -456,7 +463,10 @@ returns table (
   banned boolean,
   ban_reason text,
   created_at timestamptz,
-  last_activity_at timestamptz
+  last_activity_at timestamptz,
+  attempt_count integer,
+  avg_score_pct integer,
+  last_attempt_at timestamptz
 )
 language plpgsql
 stable
@@ -481,9 +491,105 @@ begin
         p.updated_at,
         (select max(a.completed_at) from public.attempts a where a.user_id = p.id),
         (select max(m.created_at) from public.messages m where m.user_id = p.id)
-      ) as last_activity_at
+      ) as last_activity_at,
+      coalesce(stats.attempt_count, 0) as attempt_count,
+      stats.avg_score_pct,
+      stats.last_attempt_at
     from public.profiles p
+    left join lateral (
+      select
+        count(*)::integer as attempt_count,
+        round(100.0 * coalesce(sum(a.score), 0) / nullif(sum(a.total), 0)) as avg_score_pct,
+        max(a.completed_at) as last_attempt_at
+      from public.attempts a
+      where a.user_id = p.id
+    ) stats on true
     order by p.created_at desc;
+end;
+$$;
+
+-- Admin action: record an audit entry. Only admins can call this.
+create or replace function public.admin_log_action(
+  p_action text,
+  p_target_type text,
+  p_target_id text default null,
+  p_target_label text default null,
+  p_detail jsonb default '{}'::jsonb
+)
+returns void
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if auth.uid() is null or not public.is_admin() then
+    raise exception 'Only an admin can write audit entries.';
+  end if;
+
+  insert into public.admin_audit_log (
+    admin_id,
+    admin_email,
+    action,
+    target_type,
+    target_id,
+    target_label,
+    detail,
+    created_at
+  )
+  values (
+    auth.uid(),
+    (select email from public.profiles where id = auth.uid()),
+    p_action,
+    p_target_type,
+    p_target_id,
+    p_target_label,
+    p_detail,
+    now()
+  );
+end;
+$$;
+
+-- Admin action: change a user's role between 'user' and 'admin'.
+-- Only admins can call this, not for yourself, and the last admin cannot be demoted.
+create or replace function public.admin_set_role(
+  p_user_id uuid,
+  p_role text
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_role text := lower(trim(coalesce(p_role, '')));
+begin
+  if auth.uid() is null or not public.is_admin() then
+    raise exception 'Only an admin can change roles.';
+  end if;
+
+  if v_role not in ('user', 'admin') then
+    raise exception 'Invalid role.';
+  end if;
+
+  if p_user_id = auth.uid() then
+    raise exception 'You cannot change your own role.';
+  end if;
+
+  if not exists (select 1 from public.profiles where id = p_user_id) then
+    raise exception 'User not found.';
+  end if;
+
+  if v_role = 'user'
+     and exists (select 1 from public.profiles where id = p_user_id and role = 'admin')
+     and (select count(*) from public.profiles where role = 'admin') <= 1 then
+    raise exception 'Cannot remove the last admin account.';
+  end if;
+
+  update public.profiles
+  set role = v_role,
+      updated_at = now()
+  where id = p_user_id;
 end;
 $$;
 
@@ -513,6 +619,26 @@ alter table public.review_queue enable row level security;
 alter table public.messages enable row level security;
 alter table public.study_books enable row level security;
 
+-- Admin audit trail: written only through admin_log_action, read by admins.
+create table if not exists public.admin_audit_log (
+  id bigint generated always as identity primary key,
+  admin_id uuid not null references auth.users (id) on delete cascade,
+  admin_email text,
+  action text not null,
+  target_type text not null,
+  target_id text,
+  target_label text,
+  detail jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists admin_audit_log_created_idx
+  on public.admin_audit_log (created_at desc);
+create index if not exists admin_audit_log_admin_idx
+  on public.admin_audit_log (admin_id, created_at desc);
+
+alter table public.admin_audit_log enable row level security;
+
 -- Remove any existing policies on these tables first, so old or renamed policies
 -- cannot stay behind and weaken the rules. Run the script as the table owner (SQL Editor).
 do $$
@@ -532,7 +658,8 @@ begin
         'attempt_answers',
         'review_queue',
         'messages',
-        'study_books'
+        'study_books',
+        'admin_audit_log'
       )
   loop
     execute format('drop policy if exists %I on %I.%I', r.policyname, r.schemaname, r.tablename);
@@ -554,6 +681,9 @@ revoke all on table public.study_progress from anon, authenticated;
 revoke all on table public.study_notes from anon, authenticated;
 revoke all on table public.study_bookmarks from anon, authenticated;
 revoke all on table public.study_highlights from anon, authenticated;
+revoke all on table public.admin_audit_log from anon, authenticated;
+
+grant select on table public.admin_audit_log to authenticated;
 
 -- Profiles: users can read their profile, insert it once and change only display_name.
 -- Admins can read every profile. Role, banned and ban_reason are changed by SQL or the admin RPC only.
@@ -673,18 +803,24 @@ create policy "attempts_select_own_or_class"
   to authenticated
   using ((select auth.uid()) = user_id or public.shares_class_with(user_id));
 
+drop policy if exists "attempts_select_admin" on public.attempts;
+create policy "attempts_select_admin"
+  on public.attempts for select
+  to authenticated
+  using (public.is_admin());
+
 drop policy if exists "attempts_insert_own" on public.attempts;
 create policy "attempts_insert_own"
   on public.attempts for insert
   to authenticated
-  with check ((select auth.uid()) = user_id);
+  with check ((select auth.uid()) = user_id and not public.is_banned());
 
 drop policy if exists "attempts_update_own" on public.attempts;
 create policy "attempts_update_own"
   on public.attempts for update
   to authenticated
-  using ((select auth.uid()) = user_id)
-  with check ((select auth.uid()) = user_id);
+  using ((select auth.uid()) = user_id and not public.is_banned())
+  with check ((select auth.uid()) = user_id and not public.is_banned());
 
 drop policy if exists "attempts_delete_own" on public.attempts;
 create policy "attempts_delete_own"
@@ -699,12 +835,24 @@ create policy "attempt_answers_select_own"
   to authenticated
   using (((select auth.uid()) = user_id));
 
+drop policy if exists "attempt_answers_select_admin" on public.attempt_answers;
+create policy "attempt_answers_select_admin"
+  on public.attempt_answers for select
+  to authenticated
+  using (
+    exists (
+      select 1 from public.attempts a
+      where a.id = attempt_id and public.is_admin()
+    )
+  );
+
 drop policy if exists "attempt_answers_insert_own" on public.attempt_answers;
 create policy "attempt_answers_insert_own"
   on public.attempt_answers for insert
   to authenticated
   with check (
     (select auth.uid()) = user_id
+    and not public.is_banned()
     and exists (
       select 1
       from public.attempts a
@@ -713,13 +861,21 @@ create policy "attempt_answers_insert_own"
     )
   );
 
--- Review list: private to the owner.
+-- Review list: private to the owner; banned users keep reading but cannot add or change entries.
 drop policy if exists "review_queue_own" on public.review_queue;
-create policy "review_queue_own"
-  on public.review_queue for all
-  to authenticated
-  using ((select auth.uid()) = user_id)
-  with check ((select auth.uid()) = user_id);
+create policy "review_queue_select_own" on public.review_queue
+  for select to authenticated
+  using ((select auth.uid()) = user_id);
+create policy "review_queue_insert_own" on public.review_queue
+  for insert to authenticated
+  with check ((select auth.uid()) = user_id and not public.is_banned());
+create policy "review_queue_update_own" on public.review_queue
+  for update to authenticated
+  using ((select auth.uid()) = user_id and not public.is_banned())
+  with check ((select auth.uid()) = user_id and not public.is_banned());
+create policy "review_queue_delete_own" on public.review_queue
+  for delete to authenticated
+  using ((select auth.uid()) = user_id and not public.is_banned());
 
 -- Class chat: members can read the messages of their own groups and post as themselves.
 -- Banned users cannot post. Admins can read every message and delete any message.
@@ -759,34 +915,73 @@ create policy "study_books_admin_all"
   using (public.is_admin())
   with check (public.is_admin());
 
--- Study Hub data: private to the owner. Each signed-in user can read and change only their own rows.
+-- Study Hub data: private to the owner. Each signed-in user can read and change only their own rows. Banned users keep reading but cannot add or change entries.
 drop policy if exists "study_progress_own" on public.study_progress;
-create policy "study_progress_own"
-  on public.study_progress for all
-  to authenticated
-  using ((select auth.uid()) = user_id)
-  with check ((select auth.uid()) = user_id);
+create policy "study_progress_select_own" on public.study_progress
+  for select to authenticated
+  using ((select auth.uid()) = user_id);
+create policy "study_progress_insert_own" on public.study_progress
+  for insert to authenticated
+  with check ((select auth.uid()) = user_id and not public.is_banned());
+create policy "study_progress_update_own" on public.study_progress
+  for update to authenticated
+  using ((select auth.uid()) = user_id and not public.is_banned())
+  with check ((select auth.uid()) = user_id and not public.is_banned());
+create policy "study_progress_delete_own" on public.study_progress
+  for delete to authenticated
+  using ((select auth.uid()) = user_id and not public.is_banned());
 
 drop policy if exists "study_notes_own" on public.study_notes;
-create policy "study_notes_own"
-  on public.study_notes for all
-  to authenticated
-  using ((select auth.uid()) = user_id)
-  with check ((select auth.uid()) = user_id);
+create policy "study_notes_select_own" on public.study_notes
+  for select to authenticated
+  using ((select auth.uid()) = user_id);
+create policy "study_notes_insert_own" on public.study_notes
+  for insert to authenticated
+  with check ((select auth.uid()) = user_id and not public.is_banned());
+create policy "study_notes_update_own" on public.study_notes
+  for update to authenticated
+  using ((select auth.uid()) = user_id and not public.is_banned())
+  with check ((select auth.uid()) = user_id and not public.is_banned());
+create policy "study_notes_delete_own" on public.study_notes
+  for delete to authenticated
+  using ((select auth.uid()) = user_id and not public.is_banned());
 
 drop policy if exists "study_bookmarks_own" on public.study_bookmarks;
-create policy "study_bookmarks_own"
-  on public.study_bookmarks for all
-  to authenticated
-  using ((select auth.uid()) = user_id)
-  with check ((select auth.uid()) = user_id);
+create policy "study_bookmarks_select_own" on public.study_bookmarks
+  for select to authenticated
+  using ((select auth.uid()) = user_id);
+create policy "study_bookmarks_insert_own" on public.study_bookmarks
+  for insert to authenticated
+  with check ((select auth.uid()) = user_id and not public.is_banned());
+create policy "study_bookmarks_update_own" on public.study_bookmarks
+  for update to authenticated
+  using ((select auth.uid()) = user_id and not public.is_banned())
+  with check ((select auth.uid()) = user_id and not public.is_banned());
+create policy "study_bookmarks_delete_own" on public.study_bookmarks
+  for delete to authenticated
+  using ((select auth.uid()) = user_id and not public.is_banned());
 
 drop policy if exists "study_highlights_own" on public.study_highlights;
-create policy "study_highlights_own"
-  on public.study_highlights for all
+create policy "study_highlights_select_own" on public.study_highlights
+  for select to authenticated
+  using ((select auth.uid()) = user_id);
+create policy "study_highlights_insert_own" on public.study_highlights
+  for insert to authenticated
+  with check ((select auth.uid()) = user_id and not public.is_banned());
+create policy "study_highlights_update_own" on public.study_highlights
+  for update to authenticated
+  using ((select auth.uid()) = user_id and not public.is_banned())
+  with check ((select auth.uid()) = user_id and not public.is_banned());
+create policy "study_highlights_delete_own" on public.study_highlights
+  for delete to authenticated
+  using ((select auth.uid()) = user_id and not public.is_banned());
+
+-- Admin audit trail: readable only by admins. Entries are inserted through admin_log_action only.
+drop policy if exists "admin_audit_log_select_admin" on public.admin_audit_log;
+create policy "admin_audit_log_select_admin"
+  on public.admin_audit_log for select
   to authenticated
-  using ((select auth.uid()) = user_id)
-  with check ((select auth.uid()) = user_id);
+  using (public.is_admin());
 
 -- Study book files: only admins can read, upload, replace or delete objects in the private bucket.
 drop policy if exists "study_books_storage_admin_select" on storage.objects;
@@ -828,6 +1023,8 @@ revoke all on function public.join_class(text) from public, anon, authenticated;
 revoke all on function public.leave_class(uuid) from public, anon, authenticated;
 revoke all on function public.admin_set_ban(uuid, boolean, text) from public, anon, authenticated;
 revoke all on function public.admin_list_accounts() from public, anon, authenticated;
+revoke all on function public.admin_log_action(text, text, text, text, jsonb) from public, anon, authenticated;
+revoke all on function public.admin_set_role(uuid, text) from public, anon, authenticated;
 
 grant execute on function public.is_admin() to authenticated;
 grant execute on function public.is_banned() to authenticated;
@@ -838,3 +1035,5 @@ grant execute on function public.join_class(text) to authenticated;
 grant execute on function public.leave_class(uuid) to authenticated;
 grant execute on function public.admin_set_ban(uuid, boolean, text) to authenticated;
 grant execute on function public.admin_list_accounts() to authenticated;
+grant execute on function public.admin_log_action(text, text, text, text, jsonb) to authenticated;
+grant execute on function public.admin_set_role(uuid, text) to authenticated;
