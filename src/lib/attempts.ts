@@ -1,4 +1,10 @@
-import type { Attempt, AttemptAnswer, AttemptMode, Paper } from '@/types';
+import type {
+  Attempt,
+  AttemptAnswer,
+  AttemptMode,
+  Paper,
+  QuestionProgressEntry,
+} from '@/types';
 
 export const MODE_LABELS: Record<AttemptMode, string> = {
   practice: 'Practice',
@@ -94,10 +100,38 @@ export interface PaperProgress {
   topics: TopicProgress[];
 }
 
-export function paperProgress(paper: Paper, allAttempts: Attempt[]): PaperProgress {
+export function paperProgress(
+  paper: Paper,
+  allAttempts: Attempt[],
+  progressEntries?: QuestionProgressEntry[],
+): PaperProgress {
   const attempts = allAttempts.filter((attempt) => attempt.paperId === paper.id);
   const latest = latestAnswersByQuestion(attempts);
   const questionsById = new Map(paper.questions.map((question) => [question.id, question]));
+
+  // Merge answers saved straight away during a session (even if the session was left early).
+  if (progressEntries) {
+    const latestAttemptAt = new Map<string, number>();
+    for (const attempt of attempts) {
+      const time = new Date(attempt.completedAt).getTime();
+      for (const answer of attempt.answers) {
+        const current = latestAttemptAt.get(answer.questionId) ?? -Infinity;
+        if (time > current) latestAttemptAt.set(answer.questionId, time);
+      }
+    }
+    for (const entry of progressEntries) {
+      if (entry.paperId !== paper.id || !questionsById.has(entry.questionId)) continue;
+      const savedAt = new Date(entry.answeredAt).getTime();
+      if (savedAt >= (latestAttemptAt.get(entry.questionId) ?? -Infinity)) {
+        latest.set(entry.questionId, {
+          questionId: entry.questionId,
+          selectedAnswer: entry.selectedAnswer,
+          isCorrect: entry.isCorrect,
+          ...(entry.guessed ? { guessed: true } : {}),
+        });
+      }
+    }
+  }
 
   const topics: TopicProgress[] = paper.topics.map((topic) => {
     const questions = paper.questions.filter((question) => question.topicId === topic.id);

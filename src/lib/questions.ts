@@ -89,19 +89,95 @@ function formatNumber(value: number, decimals = 0): string {
   }).format(value);
 }
 
-/** Parses a learner's numeric input. Returns null if it is not a number. */
+/**
+ * Parses a learner's numeric input. Returns null if it is not a number.
+ *
+ * Both a dot and a comma are accepted as the decimal separator:
+ * - "2,5" and "1,25" are read as 2.5 and 1.25 (one comma, 1 or 2 digits after it);
+ * - "2,500" is read as 2500 (a comma with 3 digits after it is a thousands separator);
+ * - when both a dot and a comma appear, the last one is the decimal separator;
+ * - currency symbols, spaces and a trailing percent sign are ignored.
+ */
 export function parseNumericInput(raw: string | null | undefined): number | null {
   if (raw == null) return null;
-  const cleaned = raw
+  let text = String(raw)
     .trim()
-    .replace(/[£$€,\s]/g, '')
-    .replace(/%$/, '')
-    .replace(/[^0-9.-]/g, '');
-  if (cleaned === '' || cleaned === '-' || cleaned === '.' || cleaned === '-.') {
-    return null;
+    .replace(/[\s\u00a0]/g, '')
+    .replace(/[£$€]/g, '')
+    .replace(/%$/, '');
+  if (text === '') return null;
+
+  let sign = '';
+  if (text.startsWith('-')) {
+    sign = '-';
+    text = text.slice(1);
+  } else if (text.startsWith('+')) {
+    text = text.slice(1);
   }
-  const value = Number(cleaned);
+  // Allow a trailing unit word, for example "60 days" or "6 times".
+  text = text.replace(/[a-zA-Z]+$/, '');
+  if (text === '' || !/^[\d.,]+$/.test(text) || !/\d/.test(text)) return null;
+
+  const dots = (text.match(/\./g) ?? []).length;
+  const commas = (text.match(/,/g) ?? []).length;
+  let normalised: string;
+
+  if (dots > 0 && commas > 0) {
+    // Both separators are present. The last one is the decimal separator.
+    const lastDot = text.lastIndexOf('.');
+    const lastComma = text.lastIndexOf(',');
+    if (lastDot > lastComma) {
+      const [whole, fraction, ...rest] = text.split('.');
+      if (rest.length > 0 || fraction.length === 0) return null;
+      if (whole.includes(',') && !/^\d{1,3}(,\d{3})*$/.test(whole)) return null;
+      normalised = `${whole.replace(/,/g, '')}.${fraction}`;
+    } else {
+      const [whole, fraction, ...rest] = text.split(',');
+      if (rest.length > 0 || fraction.length === 0) return null;
+      if (whole.includes('.') && !/^\d{1,3}(\.\d{3})*$/.test(whole)) return null;
+      normalised = `${whole.replace(/\./g, '')}.${fraction}`;
+    }
+  } else if (dots > 0) {
+    if (dots > 1) {
+      // Several dots can only be thousands separators, for example 1.234.567.
+      if (!/^\d{1,3}(\.\d{3})+$/.test(text)) return null;
+      normalised = text.replace(/\./g, '');
+    } else {
+      if (text.startsWith('.') && text.length === 1) return null;
+      normalised = text;
+    }
+  } else if (commas > 0) {
+    if (commas > 1) {
+      // Several commas can only be thousands separators, for example 1,234,567.
+      if (!/^\d{1,3}(,\d{3})+$/.test(text)) return null;
+      normalised = text.replace(/,/g, '');
+    } else {
+      const [whole, fraction] = text.split(',');
+      if (fraction.length === 0) return null;
+      if (fraction.length === 3) {
+        // One comma with three digits after it is a thousands separator: 2,500 = 2500.
+        normalised = `${whole}${fraction}`;
+      } else if (fraction.length <= 2) {
+        // One comma with one or two digits after it is a decimal comma: 2,5 = 2.5.
+        normalised = `${whole === '' ? '0' : whole}.${fraction}`;
+      } else {
+        return null;
+      }
+    }
+  } else {
+    normalised = text;
+  }
+
+  const value = Number(`${sign}${normalised}`);
   return Number.isFinite(value) ? value : null;
+}
+
+/** Formats a number the learner typed, keeping the value they entered. */
+export function formatRecognisedNumber(value: number): string {
+  return new Intl.NumberFormat('en-GB', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 4,
+  }).format(value);
 }
 
 export function formatCorrectAnswer(question: Question): string {
@@ -127,8 +203,8 @@ export function formatUserAnswer(question: Question, selectedAnswer: string | nu
   const value = parseNumericInput(selectedAnswer);
   if (value == null) return selectedAnswer;
   const spec = question.numeric;
-  const decimals = spec?.decimals ?? 0;
-  return `${spec?.prefix ?? ''}${formatNumber(value, decimals)}${spec?.suffix ?? ''}`;
+  // Show the number that was recognised, not rounded to the answer's decimal places.
+  return `${spec?.prefix ?? ''}${formatRecognisedNumber(value)}${spec?.suffix ?? ''}`;
 }
 
 export function isCorrectAnswer(question: Question, selectedAnswer: string | null): boolean {
@@ -143,7 +219,7 @@ export function isCorrectAnswer(question: Question, selectedAnswer: string | nul
 }
 
 /** Shuffles an array (Fisher-Yates) without changing the input. */
-function shuffle<T>(items: T[]): T[] {
+export function shuffle<T>(items: T[]): T[] {
   const copy = [...items];
   for (let i = copy.length - 1; i > 0; i -= 1) {
     const j = Math.floor(Math.random() * (i + 1));

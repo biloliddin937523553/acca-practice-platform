@@ -114,6 +114,8 @@ export interface AttemptAnswer {
   /** MCQ: option index as a string. Numeric: the learner's input. Null if skipped. */
   selectedAnswer: string | null;
   isCorrect: boolean;
+  /** True when the learner marked the question as "Guessed / not sure". */
+  guessed?: boolean;
   /** Written Section C answers: marks the learner awarded themselves. */
   awardedMarks?: number;
   /** Written Section C answers: maximum marks available. */
@@ -145,6 +147,8 @@ export interface AttemptInput {
   total: number;
   durationSeconds: number;
   answers: AttemptAnswer[];
+  /** When true, the review list was already updated answer by answer. */
+  skipReviewUpdate?: boolean;
 }
 
 export interface ReviewItem {
@@ -152,6 +156,19 @@ export interface ReviewItem {
   questionId: string;
   wrongCount: number;
   lastWrongAt: string;
+  /** True when the item is in the list because the learner marked it as not sure. */
+  guessed?: boolean;
+}
+
+/** Latest saved answer for one question, used for live progress before a session ends. */
+export interface QuestionProgressEntry {
+  paperId: string;
+  questionId: string;
+  topicId: string | null;
+  selectedAnswer: string | null;
+  isCorrect: boolean;
+  guessed?: boolean;
+  answeredAt: string;
 }
 
 export interface ChatMessage {
