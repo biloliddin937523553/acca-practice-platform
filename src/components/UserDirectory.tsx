@@ -1,0 +1,146 @@
+'use client';
+
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { Search } from 'lucide-react';
+import { useProgress } from '@/components/ProgressProvider';
+import {
+  getUserDirectory,
+  getOrCreateConversation,
+  uiErrorMessage,
+} from '@/lib/messaging';
+import type { ChatUser } from '@/types';
+
+interface UserDirectoryProps {
+  currentUserId: string;
+  onStartChat: (conversationId: string, userName: string) => void;
+}
+
+export function UserDirectory({
+  currentUserId,
+  onStartChat,
+}: UserDirectoryProps) {
+  const { ready, supabaseEnabled, user, syncError } = useProgress();
+  const [users, setUsers] = useState<ChatUser[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [startingWith, setStartingWith] = useState<string | null>(null);
+
+  const loadUsers = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const list = await getUserDirectory(currentUserId);
+      setUsers(list);
+    } catch (caught) {
+      setError(uiErrorMessage(caught));
+    } finally {
+      setLoading(false);
+    }
+  }, [currentUserId]);
+
+  useEffect(() => {
+    if (!ready || !supabaseEnabled || !user) return;
+    void Promise.resolve().then(() => loadUsers());
+  }, [ready, supabaseEnabled, user, loadUsers]);
+
+  const filtered = users.filter((u) =>
+    u.displayName.toLowerCase().includes(search.toLowerCase()) ||
+    (u.email ?? '').toLowerCase().includes(search.toLowerCase()),
+  );
+
+  if (!ready) return null;
+  if (!supabaseEnabled || !user) {
+    return (
+      <div className="card empty-state">
+        <span className="empty-icon">
+          <span className="avatar-placeholder" aria-hidden="true">
+            {user?.user_metadata?.display_name?.charAt(0).toUpperCase() ?? 'U'}
+          </span>
+        </span>
+        <h2>Messaging needs Supabase accounts</h2>
+        <p>
+          Sign in to see other users and start direct conversations. Class groups and direct
+          messaging turn on when the project owner connects Supabase.
+        </p>
+      </div>
+    );
+  }
+
+  if (syncError) {
+    return (
+      <div className="banner banner-error" role="alert">
+        <span className="banner-body">{syncError}</span>
+      </div>
+    );
+  }
+
+  const handleSearch = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setSearch((event.currentTarget.elements.namedItem('q') as HTMLInputElement | null)?.value ?? '');
+  };
+
+  return (
+    <div className="user-directory">
+      <form className="directory-search" onSubmit={handleSearch}>
+        <Search size={18} aria-hidden="true" />
+        <input
+          name="q"
+          className="input"
+          type="search"
+          value={search}
+          placeholder="Search users…"
+          onChange={(event) => setSearch(event.target.value)}
+        />
+      </form>
+
+      {error ? (
+        <div className="banner banner-error" role="alert">
+          <span className="banner-body">{error}</span>
+        </div>
+      ) : null}
+
+      {loading ? (
+        <p className="directory-loading">Loading users…</p>
+      ) : filtered.length === 0 ? (
+        <p className="directory-empty">No users found.</p>
+      ) : (
+        <ul className="directory-list">
+          {filtered.map((u) => (
+            <li key={u.id} className="directory-item">
+              <div className="directory-item-main">
+                <span className="avatar" aria-hidden="true">
+                  {u.avatarUrl ? (
+                    <img src={u.avatarUrl} alt="" loading="lazy" />
+                  ) : (
+                    u.displayName.charAt(0).toUpperCase()
+                  )}
+                </span>
+                <div>
+                  <span className="directory-item-name">{u.displayName}</span>
+                  {u.email ? (
+                    <span className="directory-item-email">{u.email}</span>
+                  ) : null}
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={startingWith === u.id}
+                onClick={() => {
+                  setStartingWith(u.id);
+                  void getOrCreateConversation(u.id).then((convId) => {
+                    setStartingWith(null);
+                    onStartChat(convId, u.displayName);
+                  });
+                }}
+              >
+                {startingWith === u.id ? 'Starting…' : 'Message'}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}

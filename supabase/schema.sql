@@ -838,3 +838,438 @@ grant execute on function public.join_class(text) to authenticated;
 grant execute on function public.leave_class(uuid) to authenticated;
 grant execute on function public.admin_set_ban(uuid, boolean, text) to authenticated;
 grant execute on function public.admin_list_accounts() to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Direct messaging (Telegram-style)
+-- ---------------------------------------------------------------------------
+
+-- Profile photos: every user can upload an avatar, everyone can see it.
+alter table public.profiles add column if not exists avatar_url text;
+
+-- Direct conversations between two users. One row per conversation.
+create table if not exists public.conversations (
+  id uuid primary key default gen_random_uuid(),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+-- Links users to conversations. Each conversation has exactly two participants.
+create table if not exists public.conversation_participants (
+  conversation_id uuid not null references public.conversations (id) on delete cascade,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  joined_at timestamptz not null default now(),
+  primary key (conversation_id, user_id)
+);
+
+-- Direct messages: one row per message in a conversation.
+create table if not exists public.direct_messages (
+  id uuid primary key default gen_random_uuid(),
+  conversation_id uuid not null references public.conversations (id) on delete cascade,
+  sender_id uuid not null references auth.users (id) on delete cascade,
+  body text not null check (char_length(trim(body)) between 1 and 4000),
+  attachment_id uuid references public.message_attachments (id) on delete set null,
+  created_at timestamptz not null default now(),
+  edited_at timestamptz
+);
+
+create index if not exists direct_messages_conversation_created_idx
+  on public.direct_messages (conversation_id, created_at desc);
+create index if not exists direct_messages_sender_idx on public.direct_messages (sender_id);
+
+-- Attachments (photos and files) uploaded with messages.
+create table if not exists public.message_attachments (
+  id uuid primary key default gen_random_uuid(),
+  conversation_id uuid not null references public.conversations (id) on delete cascade,
+  sender_id uuid not null references auth.users (id) on delete cascade,
+  storage_path text not null,
+  file_name text not null,
+  mime_type text not null,
+  file_size integer not null check (file_size > 0),
+  created_at timestamptz not null default now()
+);
+
+-- Read receipts: tracks which users have seen which messages.
+create table if not exists public.message_read_receipts (
+  message_id uuid not null references public.direct_messages (id) on delete cascade,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  read_at timestamptz not null default now(),
+  primary key (message_id, user_id)
+);
+
+-- ---------------------------------------------------------------------------
+-- Helper functions for direct messaging
+-- ---------------------------------------------------------------------------
+
+-- Get or create a direct conversation between two users.
+create or replace function public.get_or_create_conversation(p_other_user_id uuid)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_me uuid := auth.uid();
+  v_conv uuid;
+begin
+  if v_me is null then
+    raise exception 'You must be signed in.';
+  end if;
+
+  if public.is_banned() then
+    raise exception 'Your account is banned. You cannot send messages.';
+  end if;
+
+  if not exists (select 1 from public.profiles where id = p_other_user_id) then
+    raise exception 'User not found.';
+  end if;
+
+  if p_other_user_id = v_me then
+    raise exception 'Cannot start a conversation with yourself.';
+  end if;
+
+  -- Look for an existing conversation with exactly these two participants.
+  select c.id into v_conv
+  from public.conversations c
+  join public.conversation_participants p1 on p1.conversation_id = c.id and p1.user_id = v_me
+  join public.conversation_participants p2 on p2.conversation_id = c.id and p2.user_id = p_other_user_id
+  where (
+    select count(*) from public.conversation_participants p
+    where p.conversation_id = c.id
+  ) = 2
+  limit 1;
+
+  if v_conv is not null then
+    return v_conv;
+  end if;
+
+  -- Create a new conversation.
+  insert into public.conversations default values returning id into v_conv;
+
+  insert into public.conversation_participants (conversation_id, user_id)
+  values (v_conv, v_me), (v_conv, p_other_user_id);
+
+  return v_conv;
+end;
+$$;
+
+-- Send a message in a conversation. Returns the new message id.
+create or replace function public.send_message(
+  p_conversation_id uuid,
+  p_body text,
+  p_attachment_id uuid default null
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_me uuid := auth.uid();
+  v_msg_id uuid;
+begin
+  if v_me is null then
+    raise exception 'You must be signed in.';
+  end if;
+
+  if public.is_banned() then
+    raise exception 'Your account is banned. You cannot send messages.';
+  end if;
+
+  -- Verify the sender is a participant.
+  if not exists (
+    select 1 from public.conversation_participants
+    where conversation_id = p_conversation_id and user_id = v_me
+  ) then
+    raise exception 'You are not a participant in this conversation.';
+  end if;
+
+  if p_body is not null and char_length(trim(p_body)) < 1 then
+    raise exception 'Message body cannot be empty.';
+  end if;
+
+  insert into public.direct_messages (conversation_id, sender_id, body, attachment_id)
+  values (p_conversation_id, v_me, p_body, p_attachment_id)
+  returning id into v_msg_id;
+
+  -- Mark the message as read by the sender immediately.
+  insert into public.message_read_receipts (message_id, user_id)
+  values (v_msg_id, v_me)
+  on conflict do nothing;
+
+  -- Update conversation updated_at.
+  update public.conversations
+  set updated_at = now()
+  where id = p_conversation_id;
+
+  return v_msg_id;
+end;
+$$;
+
+-- Mark messages in a conversation as read by the current user.
+create or replace function public.mark_messages_read(p_conversation_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_me uuid := auth.uid();
+begin
+  if v_me is null then return; end if;
+
+  insert into public.message_read_receipts (message_id, user_id)
+  select m.id, v_me
+  from public.direct_messages m
+  where m.conversation_id = p_conversation_id
+    and m.sender_id <> v_me
+    and not exists (
+      select 1 from public.message_read_receipts r
+      where r.message_id = m.id and r.user_id = v_me
+    );
+end;
+$$;
+
+-- Upload an attachment: returns the new attachment row id. Caller must upload the file to storage first.
+create or replace function public.create_message_attachment(
+  p_conversation_id uuid,
+  p_storage_path text,
+  p_file_name text,
+  p_mime_type text,
+  p_file_size integer
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_me uuid := auth.uid();
+  v_attach_id uuid;
+begin
+  if v_me is null then
+    raise exception 'You must be signed in.';
+  end if;
+
+  if public.is_banned() then
+    raise exception 'Your account is banned. You cannot send attachments.';
+  end if;
+
+  if not exists (
+    select 1 from public.conversation_participants
+    where conversation_id = p_conversation_id and user_id = v_me
+  ) then
+    raise exception 'You are not a participant in this conversation.';
+  end if;
+
+  insert into public.message_attachments (conversation_id, sender_id, storage_path, file_name, mime_type, file_size)
+  values (p_conversation_id, v_me, p_storage_path, p_file_name, p_mime_type, p_file_size)
+  returning id into v_attach_id;
+
+  update public.conversations
+  set updated_at = now()
+  where id = p_conversation_id;
+
+  return v_attach_id;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Storage bucket for chat attachments
+-- ---------------------------------------------------------------------------
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('chat-attachments', 'chat-attachments', false, 10485760, array['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'application/pdf'])
+on conflict (id) do update
+  set public = false,
+      file_size_limit = 10485760,
+      allowed_mime_types = array['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'application/pdf'];
+
+-- ---------------------------------------------------------------------------
+-- Row Level Security for messaging tables
+-- ---------------------------------------------------------------------------
+
+alter table public.conversations enable row level security;
+alter table public.conversation_participants enable row level security;
+alter table public.direct_messages enable row level security;
+alter table public.message_attachments enable row level security;
+alter table public.message_read_receipts enable row level security;
+
+do $$
+declare
+  r record;
+begin
+  for r in
+    select schemaname, tablename, policyname
+    from pg_policies
+    where schemaname = 'public'
+      and tablename in (
+        'conversations',
+        'conversation_participants',
+        'direct_messages',
+        'message_attachments',
+        'message_read_receipts'
+      )
+  loop
+    execute format('drop policy if exists %I on %I.%I', r.policyname, r.schemaname, r.tablename);
+  end loop;
+end
+$$;
+
+revoke all on table public.conversations from anon, authenticated;
+revoke all on table public.conversation_participants from anon, authenticated;
+revoke all on table public.direct_messages from anon, authenticated;
+revoke all on table public.message_attachments from anon, authenticated;
+revoke all on table public.message_read_receipts from anon, authenticated;
+
+grant select on table public.conversations to authenticated;
+grant insert on table public.conversations to authenticated;
+grant update (updated_at) on table public.conversations to authenticated;
+
+grant select on table public.conversation_participants to authenticated;
+grant insert on table public.conversation_participants to authenticated;
+
+grant select on table public.direct_messages to authenticated;
+grant insert on table public.direct_messages to authenticated;
+grant update (body, attachment_id, edited_at) on table public.direct_messages to authenticated;
+
+grant select on table public.message_attachments to authenticated;
+grant insert on table public.message_attachments to authenticated;
+
+grant select on table public.message_read_receipts to authenticated;
+grant insert on table public.message_read_receipts to authenticated;
+
+-- Conversations: participants can read and update their conversations.
+drop policy if exists "conversations_select_participants" on public.conversations;
+create policy "conversations_select_participants"
+  on public.conversations for select
+  to authenticated
+  using (exists (
+    select 1 from public.conversation_participants p
+    where p.conversation_id = conversations.id and p.user_id = (select auth.uid())
+  ));
+
+drop policy if exists "conversations_insert_participants" on public.conversations;
+create policy "conversations_insert_participants"
+  on public.conversations for insert
+  to authenticated
+  with check (true);
+
+-- Conversation participants: only participants can read them.
+drop policy if exists "conversation_participants_select_participants" on public.conversation_participants;
+create policy "conversation_participants_select_participants"
+  on public.conversation_participants for select
+  to authenticated
+  using (user_id = (select auth.uid()) or exists (
+    select 1 from public.conversation_participants p
+    where p.conversation_id = conversation_participants.conversation_id
+      and p.user_id = (select auth.uid())
+  ));
+
+drop policy if exists "conversation_participants_insert_participants" on public.conversation_participants;
+create policy "conversation_participants_insert_participants"
+  on public.conversation_participants for insert
+  to authenticated
+  with check (user_id = (select auth.uid()) or user_id = auth.uid());
+
+-- Direct messages: participants can read, only sender can insert/update their own.
+drop policy if exists "direct_messages_select_participants" on public.direct_messages;
+create policy "direct_messages_select_participants"
+  on public.direct_messages for select
+  to authenticated
+  using (exists (
+    select 1 from public.conversation_participants p
+    where p.conversation_id = direct_messages.conversation_id
+      and p.user_id = (select auth.uid())
+  ));
+
+drop policy if exists "direct_messages_insert_sender" on public.direct_messages;
+create policy "direct_messages_insert_sender"
+  on public.direct_messages for insert
+  to authenticated
+  with check (sender_id = (select auth.uid()));
+
+drop policy if exists "direct_messages_update_sender" on public.direct_messages;
+create policy "direct_messages_update_sender"
+  on public.direct_messages for update
+  to authenticated
+  using (sender_id = (select auth.uid()))
+  with check (sender_id = (select auth.uid()));
+
+-- Message attachments: participants can read, only sender can insert.
+drop policy if exists "message_attachments_select_participants" on public.message_attachments;
+create policy "message_attachments_select_participants"
+  on public.message_attachments for select
+  to authenticated
+  using (exists (
+    select 1 from public.conversation_participants p
+    where p.conversation_id = message_attachments.conversation_id
+      and p.user_id = (select auth.uid())
+  ));
+
+drop policy if exists "message_attachments_insert_sender" on public.message_attachments;
+create policy "message_attachments_insert_sender"
+  on public.message_attachments for insert
+  to authenticated
+  with check (sender_id = (select auth.uid()));
+
+-- Read receipts: only the user can insert their own receipts, anyone can read receipts in their conversations.
+drop policy if exists "message_read_receipts_select_own" on public.message_read_receipts;
+create policy "message_read_receipts_select_own"
+  on public.message_read_receipts for select
+  to authenticated
+  using (user_id = (select auth.uid()));
+
+drop policy if exists "message_read_receipts_insert_own" on public.message_read_receipts;
+create policy "message_read_receipts_insert_own"
+  on public.message_read_receipts for insert
+  to authenticated
+  with check (user_id = (select auth.uid()));
+
+-- ---------------------------------------------------------------------------
+-- Storage policies for chat attachments
+-- ---------------------------------------------------------------------------
+
+drop policy if exists "chat_attachments_select_participants" on storage.objects;
+create policy "chat_attachments_select_participants"
+  on storage.objects for select
+  to authenticated
+  using (bucket_id = 'chat-attachments');
+
+drop policy if exists "chat_attachments_insert_authenticated" on storage.objects;
+create policy "chat_attachments_insert_authenticated"
+  on storage.objects for insert
+  to authenticated
+  with check (bucket_id = 'chat-attachments');
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('avatars', 'avatars', true, 2097152, array['image/jpeg', 'image/png', 'image/gif', 'image/webp'])
+on conflict (id) do update
+  set public = true,
+      file_size_limit = 2097152,
+      allowed_mime_types = array['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+
+drop policy if exists "avatars_select_public" on storage.objects;
+create policy "avatars_select_public"
+  on storage.objects for select
+  to anon, authenticated
+  using (bucket_id = 'avatars');
+
+drop policy if exists "avatars_insert_authenticated" on storage.objects;
+create policy "avatars_insert_authenticated"
+  on storage.objects for insert
+  to authenticated
+  with check (bucket_id = 'avatars');
+
+-- ---------------------------------------------------------------------------
+-- Function execute privileges
+-- ---------------------------------------------------------------------------
+
+revoke all on function public.get_or_create_conversation(uuid) from public, anon, authenticated;
+revoke all on function public.send_message(uuid, text, uuid) from public, anon, authenticated;
+revoke all on function public.mark_messages_read(uuid) from public, anon, authenticated;
+revoke all on function public.create_message_attachment(uuid, text, text, text, integer) from public, anon, authenticated;
+
+grant execute on function public.get_or_create_conversation(uuid) to authenticated;
+grant execute on function public.send_message(uuid, text, uuid) to authenticated;
+grant execute on function public.mark_messages_read(uuid) to authenticated;
+grant execute on function public.create_message_attachment(uuid, text, text, text, integer) to authenticated;

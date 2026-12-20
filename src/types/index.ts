@@ -189,3 +189,72 @@ export interface ClassRules {
   body: string;
   updatedAt: string | null;
 }
+
+/** Direct messaging types (Telegram-style 1:1 conversations). */
+
+export interface Conversation {
+  id: string;
+  createdAt: string;
+  updatedAt: string;
+  participants: ConversationParticipant[];
+  lastMessage?: DirectMessage | null;
+  unreadCount?: number;
+}
+
+export interface ConversationParticipant {
+  conversationId: string;
+  userId: string;
+  joinedAt: string;
+}
+
+export interface DirectMessage {
+  id: string;
+  conversationId: string;
+  senderId: string;
+  body: string;
+  attachmentId?: string | null;
+  createdAt: string;
+  editedAt?: string | null;
+}
+
+export interface MessageAttachment {
+  id: string;
+  conversationId: string;
+  senderId: string;
+  storagePath: string;
+  fileName: string;
+  mimeType: string;
+  fileSize: number;
+  createdAt: string;
+  publicUrl?: string | null;
+}
+
+export interface MessageReadReceipt {
+  messageId: string;
+  userId: string;
+  readAt: string;
+}
+
+/** A user in the directory, with profile info for starting a chat. */
+export interface ChatUser {
+  id: string;
+  displayName: string;
+  email: string | null;
+  avatarUrl: string | null;
+  role: string | null;
+  isBanned: boolean | null;
+  isOnline?: boolean;
+  lastSeenAt?: string | null;
+}
+
+/** Extended profile with avatar URL. */
+export interface ProfileRow {
+  id: string;
+  display_name: string | null;
+  email: string | null;
+  avatar_url: string | null;
+  role: string | null;
+  banned: boolean | null;
+  ban_reason: string | null;
+  created_at?: string | null;
+}

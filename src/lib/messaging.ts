@@ -1,0 +1,343 @@
+import { getSupabaseClient } from '@/lib/supabase/client';
+import { uiErrorMessage } from '@/lib/errors';
+import type {
+  ChatUser,
+  Conversation,
+  ConversationParticipant,
+  DirectMessage,
+  ProfileRow,
+} from '@/types';
+
+/** Returns the supabase client, or throws if not configured. */
+function requireSupabase() {
+  const client = getSupabaseClient();
+  if (!client) throw new Error('Supabase is not configured.');
+  return client;
+}
+
+/** Fetches all users for the directory (excluding the current user and banned users). */
+export async function getUserDirectory(currentUserId: string): Promise<ChatUser[]> {
+  const client = requireSupabase();
+  const { data: profiles, error } = await client
+    .from('profiles')
+    .select('id, display_name, email, avatar_url, role, banned, created_at')
+    .order('display_name', { ascending: true });
+
+  if (error) throw error;
+
+  const users: ChatUser[] = ((profiles ?? []) as ProfileRow[])
+    .filter((p) => p.id !== currentUserId && p.banned !== true)
+    .map((p) => ({
+      id: p.id,
+      displayName: p.display_name?.trim() || p.email?.split('@')[0] || 'Student',
+      email: p.email ?? null,
+      avatarUrl: p.avatar_url ?? null,
+      role: p.role ?? null,
+      isBanned: p.banned ?? false,
+    }));
+
+  return users;
+}
+
+/** Gets or creates a direct conversation with another user. Returns the conversation id. */
+export async function getOrCreateConversation(otherUserId: string): Promise<string> {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('get_or_create_conversation', {
+    p_other_user_id: otherUserId,
+  });
+  if (error) throw error;
+  return data as string;
+}
+
+/** Fetches all conversations for the current user, ordered by most recent activity. */
+export async function getConversations(): Promise<Conversation[]> {
+  const client = requireSupabase();
+  const { data: convs, error: convError } = await client
+    .from('conversations')
+    .select('id, created_at, updated_at')
+    .order('updated_at', { ascending: false });
+
+  if (convError) throw convError;
+
+  const me = (await client.auth.getUser()).data.user;
+  if (!me) return [];
+
+  const conversationIds = (convs ?? []).map((c) => c.id);
+
+  // Fetch participants
+  const { data: participants, error: partError } = await client
+    .from('conversation_participants')
+    .select('conversation_id, user_id, joined_at')
+    .in('conversation_id', conversationIds);
+
+  if (partError) throw partError;
+
+  // Fetch last message per conversation
+  const { data: messages, error: msgError } = await client
+    .from('direct_messages')
+    .select('id, conversation_id, sender_id, body, attachment_id, created_at, edited_at')
+    .in('conversation_id', conversationIds)
+    .order('created_at', { ascending: false });
+
+  if (msgError) throw msgError;
+
+  // Fetch unread counts per conversation
+  const { data: receipts, error: recError } = await client
+    .from('message_read_receipts')
+    .select('message_id, user_id');
+
+  if (recError) throw recError;
+
+  const profileMap = new Map<string, { display_name: string | null; avatar_url: string | null }>();
+  const allUserIds = new Set<string>();
+  for (const p of (participants ?? [])) {
+    if (p.user_id !== me.id) allUserIds.add(p.user_id);
+  }
+  if (allUserIds.size > 0) {
+    const { data: profs } = await client
+      .from('profiles')
+      .select('id, display_name, avatar_url')
+      .in('id', Array.from(allUserIds));
+    for (const p of (profs ?? [])) {
+      profileMap.set(p.id, { display_name: p.display_name, avatar_url: p.avatar_url });
+    }
+  }
+
+  const participantMap = new Map<string, ConversationParticipant[]>();
+  for (const p of (participants ?? [])) {
+    const list = participantMap.get(p.conversation_id) ?? [];
+    list.push({
+      conversationId: p.conversation_id,
+      userId: p.user_id,
+      joinedAt: p.joined_at,
+    });
+    participantMap.set(p.conversation_id, list);
+  }
+
+  const messageMap = new Map<string, DirectMessage[]>();
+  for (const m of (messages ?? [])) {
+    const list = messageMap.get(m.conversation_id) ?? [];
+    list.push({
+      id: m.id,
+      conversationId: m.conversation_id,
+      senderId: m.sender_id,
+      body: m.body,
+      attachmentId: m.attachment_id ?? null,
+      createdAt: m.created_at,
+      editedAt: m.edited_at ?? null,
+    });
+    messageMap.set(m.conversation_id, list);
+  }
+
+  const readReceiptSet = new Set<string>();
+  for (const r of (receipts ?? [])) {
+    if (r.user_id === me.id) readReceiptSet.add(r.message_id);
+  }
+
+  const conversations: Conversation[] = [];
+  for (const c of (convs ?? [])) {
+    const parts = participantMap.get(c.id) ?? [];
+    const msgs = messageMap.get(c.id) ?? [];
+    const other = parts.find((p) => p.userId !== me.id);
+    profileMap.get(other?.userId ?? '');
+
+    const lastMsg = msgs.length > 0 ? msgs[0] : undefined;
+    const unreadCount = msgs.filter(
+      (m) => m.senderId !== me.id && !readReceiptSet.has(m.id),
+    ).length;
+
+    conversations.push({
+      id: c.id,
+      createdAt: c.created_at,
+      updatedAt: c.updated_at,
+      participants: parts,
+      lastMessage: lastMsg
+        ? {
+            id: lastMsg.id,
+            conversationId: lastMsg.conversationId,
+            senderId: lastMsg.senderId,
+            body: lastMsg.body,
+            attachmentId: lastMsg.attachmentId ?? null,
+            createdAt: lastMsg.createdAt,
+            editedAt: lastMsg.editedAt ?? null,
+          }
+        : undefined,
+      unreadCount,
+    });
+  }
+
+  return conversations;
+}
+
+/** Fetches messages in a conversation, ordered oldest first. */
+export async function getMessages(
+  conversationId: string,
+  limit = 100,
+  before?: string,
+): Promise<DirectMessage[]> {
+  const client = requireSupabase();
+  const me = (await client.auth.getUser()).data.user;
+  if (!me) return [];
+
+  let query = client
+    .from('direct_messages')
+    .select('id, conversation_id, sender_id, body, attachment_id, created_at, edited_at')
+    .eq('conversation_id', conversationId)
+    .order('created_at', { ascending: true })
+    .limit(limit);
+
+  if (before) {
+    query = query.lt('created_at', before);
+  }
+
+  const { data, error } = await query;
+  if (error) throw error;
+
+  // Mark messages as read by the current user.
+  await client.rpc('mark_messages_read', { p_conversation_id: conversationId });
+
+  return (data ?? []).map((m) => ({
+    id: m.id,
+    conversationId: m.conversation_id,
+    senderId: m.sender_id,
+    body: m.body,
+    attachmentId: m.attachment_id ?? null,
+    createdAt: m.created_at,
+    editedAt: m.edited_at ?? null,
+  }));
+}
+
+/** Sends a text message in a conversation. Returns the new message id. */
+export async function sendTextMessage(
+  conversationId: string,
+  body: string,
+): Promise<string> {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('send_message', {
+    p_conversation_id: conversationId,
+    p_body: body,
+    p_attachment_id: null,
+  });
+  if (error) throw error;
+  return data as string;
+}
+
+/** Uploads a file attachment to storage and creates the attachment record. */
+export async function uploadAndAttachFile(
+  conversationId: string,
+  file: File,
+): Promise<{ attachmentId: string; publicUrl: string }> {
+  const client = requireSupabase();
+  const me = (await client.auth.getUser()).data.user;
+  if (!me) throw new Error('Not signed in.');
+
+  const fileExt = file.name.split('.').pop() ?? 'bin';
+  const storagePath = `conversations/${conversationId}/${Date.now()}.${fileExt}`;
+
+  const { error: uploadError } = await client.storage
+    .from('chat-attachments')
+    .upload(storagePath, file, {
+      contentType: file.type,
+      upsert: false,
+    });
+
+  if (uploadError) throw uploadError;
+
+  const { data: urlData } = client.storage
+    .from('chat-attachments')
+    .getPublicUrl(storagePath);
+
+  const { data, error: attachError } = await client.rpc('create_message_attachment', {
+    p_conversation_id: conversationId,
+    p_storage_path: storagePath,
+    p_file_name: file.name,
+    p_mime_type: file.type,
+    p_file_size: file.size,
+  });
+
+  if (attachError) throw attachError;
+
+  return {
+    attachmentId: data as string,
+    publicUrl: urlData.publicUrl,
+  };
+}
+
+/** Sends a message with an attachment. Returns the new message id. */
+export async function sendMessageWithAttachment(
+  conversationId: string,
+  attachmentId: string,
+  body?: string,
+): Promise<string> {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('send_message', {
+    p_conversation_id: conversationId,
+    p_body: body ?? null,
+    p_attachment_id: attachmentId,
+  });
+  if (error) throw error;
+  return data as string;
+}
+
+/** Updates the current user's profile avatar URL. */
+export async function updateAvatarUrl(avatarUrl: string): Promise<void> {
+  const client = requireSupabase();
+  const { error } = await client
+    .from('profiles')
+    .upsert({ id: (await client.auth.getUser()).data.user?.id, avatar_url: avatarUrl }, {
+      onConflict: 'id',
+    });
+  if (error) throw error;
+}
+
+/** Gets the current user's profile. */
+export async function getMyProfile(): Promise<ProfileRow | null> {
+  const client = requireSupabase();
+  const { data: { user } } = await client.auth.getUser();
+  if (!user) return null;
+
+  const { data, error } = await client
+    .from('profiles')
+    .select('id, display_name, email, avatar_url, role, banned, ban_reason, created_at')
+    .eq('id', user.id)
+    .maybeSingle();
+
+  if (error) throw error;
+  return (data ?? null) as ProfileRow | null;
+}
+
+/** Gets a public URL for a stored attachment. */
+export function getAttachmentPublicUrl(storagePath: string): string {
+  const client = requireSupabase();
+  const { data } = client.storage.from('chat-attachments').getPublicUrl(storagePath);
+  return data.publicUrl;
+}
+
+/** Uploads a profile avatar to the public avatars bucket and returns the public URL. */
+export async function uploadAvatar(file: File): Promise<string> {
+  const client = requireSupabase();
+  const me = (await client.auth.getUser()).data.user;
+  if (!me) throw new Error('Not signed in.');
+
+  const fileExt = file.name.split('.').pop() ?? 'bin';
+  const storagePath = `avatars/${me.id}/${Date.now()}.${fileExt}`;
+
+  const { error: uploadError } = await client.storage.from('avatars').upload(storagePath, file, {
+    contentType: file.type,
+    upsert: true,
+  });
+
+  if (uploadError) throw uploadError;
+
+  const { data } = client.storage.from('avatars').getPublicUrl(storagePath);
+  return data.publicUrl;
+}
+
+/** Gets a public URL for a stored avatar. */
+export function getAvatarPublicUrl(storagePath: string): string {
+  const client = requireSupabase();
+  const { data } = client.storage.from('avatars').getPublicUrl(storagePath);
+  return data.publicUrl;
+}
+
+export { uiErrorMessage };

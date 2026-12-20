@@ -31,6 +31,7 @@ interface ProgressContextValue {
   user: User | null;
   email: string | null;
   displayName: string;
+  avatarUrl: string | null;
   dataSource: DataSource;
   syncError: string | null;
   isAdmin: boolean;
@@ -41,6 +42,7 @@ interface ProgressContextValue {
   saveAttempt: (input: AttemptInput) => Promise<Attempt>;
   removeReviewItem: (paperId: string, questionId: string) => Promise<void>;
   updateDisplayName: (name: string) => Promise<void>;
+  updateAvatarUrl: (url: string) => Promise<void>;
   refresh: () => Promise<void>;
   signOut: () => Promise<void>;
 }
@@ -205,6 +207,7 @@ interface QueueRow {
 
 interface ProfileRow {
   display_name?: string | null;
+  avatar_url?: string | null;
   role?: string | null;
   banned?: boolean | null;
   ban_reason?: string | null;
@@ -214,6 +217,7 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [displayName, setDisplayName] = useState(DEFAULT_LOCAL_NAME);
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [dataSource, setDataSource] = useState<DataSource>('local');
   const [syncError, setSyncError] = useState<string | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
@@ -281,10 +285,11 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
       attemptsResult.error ?? answersResult.error ?? queueResult.error ?? profileError;
 
     if (firstError) {
-      attemptsRef.current = [];
-      reviewQueueRef.current = [];
-      setAttempts([]);
-      setReviewQueue([]);
+      const local = readLocalState();
+      attemptsRef.current = local.attempts;
+      reviewQueueRef.current = local.reviewQueue;
+      setAttempts(local.attempts);
+      setReviewQueue(local.reviewQueue);
       setSyncError(friendlyError(firstError));
       setDisplayName(profileData?.display_name || nameFromUser(nextUser));
       setIsAdmin(false);
@@ -333,6 +338,7 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
     setReviewQueue(loadedQueue);
     const profileName = profileData?.display_name?.trim();
     setDisplayName(profileName || nameFromUser(nextUser));
+    setAvatarUrl(profileData?.avatar_url ?? null);
     setIsAdmin(profileData?.role === 'admin');
     setIsBanned(Boolean(profileData?.banned));
     setBanReason(profileData?.ban_reason?.trim() || null);
@@ -593,6 +599,24 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
     [dataSource, user],
   );
 
+  const updateAvatarUrl = useCallback(
+    async (url: string): Promise<void> => {
+      const supabase = getSupabaseClient();
+      if (dataSource === 'cloud' && user && supabase) {
+        const { error } = await supabase
+          .from('profiles')
+          .upsert({ id: user.id, avatar_url: url }, { onConflict: 'id' });
+        if (error) {
+          const message = friendlyError(error);
+          setSyncError(message);
+          throw new Error(message);
+        }
+      }
+      setAvatarUrl(url);
+    },
+    [dataSource, user],
+  );
+
   const refresh = useCallback(async (): Promise<void> => {
     const supabase = getSupabaseClient();
     if (dataSource === 'cloud' && user && supabase) {
@@ -618,6 +642,7 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
       user,
       email: user?.email ?? null,
       displayName,
+      avatarUrl,
       dataSource,
       syncError,
       isAdmin,
@@ -628,6 +653,7 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
       saveAttempt,
       removeReviewItem,
       updateDisplayName,
+      updateAvatarUrl,
       refresh,
       signOut,
     }),
@@ -635,6 +661,7 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
       ready,
       user,
       displayName,
+      avatarUrl,
       dataSource,
       syncError,
       isAdmin,
@@ -645,6 +672,7 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
       saveAttempt,
       removeReviewItem,
       updateDisplayName,
+      updateAvatarUrl,
       refresh,
       signOut,
     ],

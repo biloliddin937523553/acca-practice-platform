@@ -11,7 +11,9 @@ import {
   Home,
   LogIn,
   LogOut,
+  MessageCircle,
   RotateCcw,
+  Settings,
   ShieldCheck,
   Timer,
   Users,
@@ -78,6 +80,13 @@ const NAV_ITEMS: NavItem[] = [
     icon: Users,
     matches: (pathname) => pathname === '/class',
   },
+  {
+    href: '/messages',
+    label: 'Messages',
+    shortLabel: 'Messages',
+    icon: MessageCircle,
+    matches: (pathname) => pathname === '/messages' || pathname.startsWith('/messages/'),
+  },
 ];
 
 const ADMIN_NAV_ITEM: NavItem = {
@@ -98,7 +107,7 @@ function initials(name: string): string {
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname() ?? '/';
   const router = useRouter();
-  const { user, email, displayName, dataSource, isAdmin, signOut } = useProgress();
+  const { user, email, displayName, avatarUrl, dataSource, isAdmin, signOut } = useProgress();
 
   if (pathname === '/login' || pathname === '/reset-password') {
     return <>{children}</>;
@@ -138,7 +147,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="sidebar-foot">
           <div className="user-card">
             <div className="avatar" aria-hidden="true">
-              {initials(displayName)}
+              {avatarUrl ? <img src={avatarUrl} alt="" /> : initials(displayName)}
             </div>
             <div className="user-meta">
               <span className="user-name">{displayName}</span>
@@ -154,10 +163,16 @@ export function AppShell({ children }: { children: ReactNode }) {
             <span>{dataSource === 'cloud' ? 'Synced to your account' : 'Local mode'}</span>
           </div>
           {user ? (
-            <button type="button" className="sidebar-action" onClick={() => void handleSignOut()}>
-              <LogOut size={15} aria-hidden="true" />
-              <span>Sign out</span>
-            </button>
+            <>
+              <Link href="/settings" className="sidebar-action">
+                <Settings size={15} aria-hidden="true" />
+                <span>Settings</span>
+              </Link>
+              <button type="button" className="sidebar-action" onClick={() => void handleSignOut()}>
+                <LogOut size={15} aria-hidden="true" />
+                <span>Sign out</span>
+              </button>
+            </>
           ) : (
             <Link href="/login" className="sidebar-action">
               <LogIn size={15} aria-hidden="true" />
