@@ -132,6 +132,16 @@ create table if not exists public.review_queue (
   primary key (user_id, paper_id, question_id)
 );
 
+-- Private study books: one row for each uploaded PDF (FR or TX).
+-- The PDF file itself is stored in the private storage bucket 'study-books'.
+create table if not exists public.study_books (
+  paper_id text primary key check (paper_id in ('fr', 'tx')),
+  file_path text not null,
+  original_name text,
+  updated_at timestamptz not null default now(),
+  updated_by uuid references auth.users (id) on delete set null
+);
+
 -- ---------------------------------------------------------------------------
 -- Profile creation when a user signs up
 -- ---------------------------------------------------------------------------
@@ -435,6 +445,18 @@ end;
 $$;
 
 -- ---------------------------------------------------------------------------
+-- Private study book storage
+-- ---------------------------------------------------------------------------
+
+-- Private bucket for study text PDFs. Not public. Limit each file to 50 MB and PDF only.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('study-books', 'study-books', false, 52428800, array['application/pdf'])
+on conflict (id) do update
+  set public = false,
+      file_size_limit = 52428800,
+      allowed_mime_types = array['application/pdf'];
+
+-- ---------------------------------------------------------------------------
 -- Row Level Security
 -- ---------------------------------------------------------------------------
 
@@ -446,6 +468,7 @@ alter table public.attempts enable row level security;
 alter table public.attempt_answers enable row level security;
 alter table public.review_queue enable row level security;
 alter table public.messages enable row level security;
+alter table public.study_books enable row level security;
 
 -- Remove any existing policies on these tables first, so old or renamed policies
 -- cannot stay behind and weaken the rules. Run the script as the table owner (SQL Editor).
@@ -465,7 +488,8 @@ begin
         'attempts',
         'attempt_answers',
         'review_queue',
-        'messages'
+        'messages',
+        'study_books'
       )
   loop
     execute format('drop policy if exists %I on %I.%I', r.policyname, r.schemaname, r.tablename);
@@ -482,6 +506,7 @@ revoke all on table public.attempts from anon, authenticated;
 revoke all on table public.attempt_answers from anon, authenticated;
 revoke all on table public.review_queue from anon, authenticated;
 revoke all on table public.messages from anon, authenticated;
+revoke all on table public.study_books from anon, authenticated;
 
 -- Profiles: users can read their profile, insert it once and change only display_name.
 -- Admins can read every profile. Role, banned and ban_reason are changed by SQL or the admin RPC only.
@@ -499,6 +524,7 @@ grant select, insert, update, delete on table public.attempts to authenticated;
 grant select, insert on table public.attempt_answers to authenticated;
 grant select, insert, update, delete on table public.review_queue to authenticated;
 grant select, insert, delete on table public.messages to authenticated;
+grant select, insert, update, delete on table public.study_books to authenticated;
 
 -- Profiles: read your own row and the rows of people in your class groups. Admins read all.
 drop policy if exists "profiles_select_self_or_classmates" on public.profiles;
@@ -673,6 +699,40 @@ create policy "messages_delete_admin"
   on public.messages for delete
   to authenticated
   using (public.is_admin());
+
+-- Study books: only admins can read or write the book rows.
+drop policy if exists "study_books_admin_all" on public.study_books;
+create policy "study_books_admin_all"
+  on public.study_books for all
+  to authenticated
+  using (public.is_admin())
+  with check (public.is_admin());
+
+-- Study book files: only admins can read, upload, replace or delete objects in the private bucket.
+drop policy if exists "study_books_storage_admin_select" on storage.objects;
+create policy "study_books_storage_admin_select"
+  on storage.objects for select
+  to authenticated
+  using (bucket_id = 'study-books' and public.is_admin());
+
+drop policy if exists "study_books_storage_admin_insert" on storage.objects;
+create policy "study_books_storage_admin_insert"
+  on storage.objects for insert
+  to authenticated
+  with check (bucket_id = 'study-books' and public.is_admin());
+
+drop policy if exists "study_books_storage_admin_update" on storage.objects;
+create policy "study_books_storage_admin_update"
+  on storage.objects for update
+  to authenticated
+  using (bucket_id = 'study-books' and public.is_admin())
+  with check (bucket_id = 'study-books' and public.is_admin());
+
+drop policy if exists "study_books_storage_admin_delete" on storage.objects;
+create policy "study_books_storage_admin_delete"
+  on storage.objects for delete
+  to authenticated
+  using (bucket_id = 'study-books' and public.is_admin());
 
 -- ---------------------------------------------------------------------------
 -- Function execute privileges
