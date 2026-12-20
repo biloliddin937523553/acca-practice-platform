@@ -93,7 +93,7 @@ export const txAreaC: StudyChapter[] = [
                 'Wasting assets used in a business may still be eligible for rollover relief (see C6.1.2).',
               ],
             },
-          },
+          ],
         },
         ],
       },
