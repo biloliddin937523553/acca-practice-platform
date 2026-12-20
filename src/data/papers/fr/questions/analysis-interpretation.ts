@@ -137,10 +137,10 @@ export const analysisInterpretationQuestions: Question[] = [
     standard: 'Gearing',
     prompt: 'A company\'s gearing has risen from 35% to 50% after it raised a large bank loan. Which is the most likely consequence?',
     options: [
-      'Lower financial risk for ordinary shareholders.',
-      'Higher financial risk, because interest must be paid before ordinary dividends and the company has a greater obligation to repay debt.',
-      'A guaranteed fall in return on capital employed.',
-      'A guaranteed increase in dividend cover.',
+      'Lower financial risk for ordinary shareholders, because debt is cheaper than equity finance.',
+      'Higher financial risk, because interest must be paid before dividends and the company has a greater obligation to repay debt.',
+      'A guaranteed fall in return on capital employed, because total assets have increased.',
+      'A guaranteed increase in dividend cover, because the loan increases the profit available to shareholders.',
     ],
     correctOption: 1,
     explanation:
@@ -154,10 +154,10 @@ export const analysisInterpretationQuestions: Question[] = [
     standard: 'Limitations of ratios',
     prompt: 'Which of the following is the most likely reason that comparing the inventory days of two companies in the same industry could be misleading?',
     options: [
-      'Both companies use a 365-day year.',
-      'The companies use different inventory costing methods and have different seasonal inventory levels at the year end.',
-      'Both companies report in the same currency.',
-      'Both companies have the same accounting period end.',
+      'Both companies use a 365-day year to calculate their inventory holding period and turnover ratios.',
+      'The companies use different inventory costing methods and have different seasonal inventory levels at year end.',
+      'Both companies report their financial statements in the same currency and use the same year end.',
+      'Both companies have the same accounting period end and prepare their accounts under the same standards.',
     ],
     correctOption: 1,
     explanation:
@@ -171,10 +171,10 @@ export const analysisInterpretationQuestions: Question[] = [
     standard: 'Investor ratios',
     prompt: 'A company\'s profit attributable to ordinary shareholders increased by 10% in 20X5, but basic EPS fell by 3%. Which is the most likely explanation?',
     options: [
-      'The company made a bonus issue of shares after the year end, which reduced profit.',
+      'The company made a bonus issue of shares after the year end, which increased the number of shares in issue.',
       'The company issued a large number of new shares for cash during the year, so the weighted average number of shares rose by more than 10%.',
-      'The company changed its accounting policy for revenue, which reduced profit.',
-      'The company paid a higher ordinary dividend, which reduces EPS.',
+      'The company changed its accounting policy for revenue recognition, which reduced the reported profit for the year.',
+      'The company paid a higher ordinary dividend per share, which reduces the earnings per share figure.',
     ],
     correctOption: 1,
     explanation:
@@ -189,9 +189,9 @@ export const analysisInterpretationQuestions: Question[] = [
     prompt: 'A company\'s operating profit margin fell from 12% to 9%, but its return on capital employed rose from 10% to 11%. What is the most likely explanation?',
     options: [
       'Its asset turnover (revenue ÷ capital employed) increased.',
-      'Its tax rate increased.',
-      'Its finance costs increased.',
-      'Its dividend payout ratio increased.',
+      'Its tax rate increased, reducing profit after tax.',
+      'Its finance costs increased, reducing profit before tax.',
+      'Its dividend payout ratio increased, reducing retained earnings.',
     ],
     correctOption: 0,
     explanation:

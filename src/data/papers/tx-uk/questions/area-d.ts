@@ -191,10 +191,10 @@ export const areaDQuestions: Question[] = [
     standard: 'Payment of IHT',
     prompt: 'Which statement about the payment of inheritance tax is correct?',
     options: [
-      'All inheritance tax must always be paid as a single lump sum six months after death.',
-      'Tax attributable to land and buildings can be paid by 10 equal annual instalments, with interest on the unpaid tax.',
-      'Inheritance tax on a lifetime gift is always due on 5 April following the gift.',
-      'No interest is ever charged on inheritance tax paid by instalments.',
+      'All inheritance tax must be paid as a single lump sum within six months of the end of the month of death.',
+      'Tax on land and buildings can be paid by 10 equal annual instalments, with interest on the unpaid tax.',
+      'Inheritance tax on a lifetime gift is always due on 5 April following the end of the tax year of the gift.',
+      'No interest is charged on inheritance tax paid by instalments, because the tax is spread over ten years.',
     ],
     correctOption: 1,
     explanation:
