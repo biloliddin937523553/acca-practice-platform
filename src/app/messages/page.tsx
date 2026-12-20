@@ -1,5 +1,6 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import { LoadingState } from '@/components/LoadingState';
 import { useProgress } from '@/components/ProgressProvider';
 import { UserDirectory } from '@/components/UserDirectory';
@@ -7,6 +8,7 @@ import { ConversationsList } from '@/components/ConversationsList';
 import { PaperTabs } from '@/components/PaperTabs';
 
 export default function MessagesPage() {
+  const router = useRouter();
   const { ready, supabaseEnabled, user, displayName } = useProgress();
 
   if (!ready) return <LoadingState label="Loading conversations…" />;
@@ -54,7 +56,9 @@ export default function MessagesPage() {
         <aside className="messages-sidebar">
           <UserDirectory
             currentUserId={user.id}
-            onStartChat={() => {}}
+            onStartChat={(convId) => {
+              void router.push(`/messages/${convId}`);
+            }}
           />
         </aside>
 

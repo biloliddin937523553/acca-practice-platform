@@ -1,7 +1,7 @@
 'use client';
 
 import Image from 'next/image';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { memo, useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Search } from 'lucide-react';
 import { useProgress } from '@/components/ProgressProvider';
 import {
@@ -15,6 +15,48 @@ interface UserDirectoryProps {
   currentUserId: string;
   onStartChat: (conversationId: string, userName: string) => void;
 }
+
+const DirectoryItem = memo(
+  ({ user: u, startingWith, setStartingWith, onStartChat }: { user: ChatUser; startingWith: string | null; setStartingWith: (id: string | null) => void; onStartChat: (convId: string, name: string) => void }) => {
+    const handleClick = () => {
+      setStartingWith(u.id);
+      void getOrCreateConversation(u.id).then((convId) => {
+        setStartingWith(null);
+        onStartChat(convId, u.displayName);
+      });
+    };
+
+    return (
+      <li key={u.id} className="directory-item">
+        <div className="directory-item-main">
+          <span className="avatar" aria-hidden="true">
+            {u.avatarUrl ? (
+              <Image src={u.avatarUrl} alt="" width={32} height={32} unoptimized />
+            ) : (
+              u.displayName.charAt(0).toUpperCase()
+            )}
+          </span>
+          <div>
+            <span className="directory-item-name">{u.displayName}</span>
+            {u.email ? (
+              <span className="directory-item-email">{u.email}</span>
+            ) : null}
+          </div>
+        </div>
+        <button
+          type="button"
+          className="btn btn-primary btn-sm"
+          disabled={startingWith === u.id}
+          onClick={handleClick}
+        >
+          {startingWith === u.id ? 'Starting…' : 'Message'}
+        </button>
+      </li>
+    );
+  },
+);
+
+DirectoryItem.displayName = 'DirectoryItem';
 
 export function UserDirectory({
   currentUserId,
@@ -108,37 +150,13 @@ export function UserDirectory({
       ) : (
         <ul className="directory-list">
           {filtered.map((u) => (
-            <li key={u.id} className="directory-item">
-              <div className="directory-item-main">
-                <span className="avatar" aria-hidden="true">
-                  {u.avatarUrl ? (
-                    <Image src={u.avatarUrl} alt="" width={32} height={32} unoptimized />
-                  ) : (
-                    u.displayName.charAt(0).toUpperCase()
-                  )}
-                </span>
-                <div>
-                  <span className="directory-item-name">{u.displayName}</span>
-                  {u.email ? (
-                    <span className="directory-item-email">{u.email}</span>
-                  ) : null}
-                </div>
-              </div>
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                disabled={startingWith === u.id}
-                onClick={() => {
-                  setStartingWith(u.id);
-                  void getOrCreateConversation(u.id).then((convId) => {
-                    setStartingWith(null);
-                    onStartChat(convId, u.displayName);
-                  });
-                }}
-              >
-                {startingWith === u.id ? 'Starting…' : 'Message'}
-              </button>
-            </li>
+            <DirectoryItem
+              key={u.id}
+              user={u}
+              startingWith={startingWith}
+              setStartingWith={setStartingWith}
+              onStartChat={onStartChat}
+            />
           ))}
         </ul>
       )}

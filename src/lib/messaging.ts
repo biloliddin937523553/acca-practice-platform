@@ -49,6 +49,36 @@ export async function getOrCreateConversation(otherUserId: string): Promise<stri
   return data as string;
 }
 
+/** Fetches the partner (name + avatar) for a direct conversation. Lightweight: 2 queries. */
+export async function getConversationPartner(
+  conversationId: string,
+  currentUserId: string,
+): Promise<{ name: string | null; avatarUrl: string | null } | null> {
+  const client = requireSupabase();
+  const { data: participants, error: partError } = await client
+    .from('conversation_participants')
+    .select('user_id')
+    .eq('conversation_id', conversationId);
+
+  if (partError) throw partError;
+
+  const other = (participants ?? []).find((p) => p.user_id !== currentUserId);
+  if (!other) return null;
+
+  const { data: profile, error: profError } = await client
+    .from('profiles')
+    .select('display_name, avatar_url')
+    .eq('id', other.user_id)
+    .maybeSingle();
+
+  if (profError) throw profError;
+
+  return {
+    name: profile?.display_name ?? null,
+    avatarUrl: profile?.avatar_url ?? null,
+  };
+}
+
 /** Fetches all conversations for the current user, ordered by most recent activity. */
 export async function getConversations(): Promise<Conversation[]> {
   const client = requireSupabase();
@@ -139,7 +169,7 @@ export async function getConversations(): Promise<Conversation[]> {
     const parts = participantMap.get(c.id) ?? [];
     const msgs = messageMap.get(c.id) ?? [];
     const other = parts.find((p) => p.userId !== me.id);
-    profileMap.get(other?.userId ?? '');
+    const otherProfile = other ? profileMap.get(other.userId) : null;
 
     const lastMsg = msgs.length > 0 ? msgs[0] : undefined;
     const unreadCount = msgs.filter(
@@ -163,6 +193,8 @@ export async function getConversations(): Promise<Conversation[]> {
           }
         : undefined,
       unreadCount,
+      partnerName: otherProfile?.display_name ?? otherProfile?.avatar_url ?? null,
+      partnerAvatarUrl: otherProfile?.avatar_url ?? null,
     });
   }
 

@@ -116,9 +116,9 @@ export function ConversationsList({
                 </div>
                 <div className="conversation-body">
                   <div className="conversation-header">
-                    <span className="conversation-name">
-                      User {otherId.slice(0, 8)}
-                    </span>
+                  <span className="conversation-name">
+                    {conv.partnerName ?? `User ${otherId.slice(0, 8)}`}
+                  </span>
                     <span className="conversation-time">
                       {lastMsg
                         ? new Date(lastMsg.createdAt).toLocaleTimeString([], {

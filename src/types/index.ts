@@ -216,6 +216,8 @@ export interface Conversation {
   participants: ConversationParticipant[];
   lastMessage?: DirectMessage | null;
   unreadCount?: number;
+  partnerName?: string | null;
+  partnerAvatarUrl?: string | null;
 }
 
 export interface ConversationParticipant {
