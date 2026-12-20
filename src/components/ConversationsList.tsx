@@ -12,12 +12,10 @@ import type { Conversation } from '@/types';
 
 interface ConversationsListProps {
   currentUserId: string;
-  onSelectConversation: (conversationId: string, participantName: string) => void;
 }
 
 export function ConversationsList({
   currentUserId,
-  onSelectConversation,
 }: ConversationsListProps) {
   const { ready, supabaseEnabled, user, syncError } = useProgress();
   const [conversations, setConversations] = useState<Conversation[]>([]);

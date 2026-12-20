@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import Image from 'next/image';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowLeft, Check, Paperclip, Send, XCircle } from 'lucide-react';
 import { getSupabaseClient } from '@/lib/supabase/client';
@@ -21,23 +22,66 @@ interface ChatWindowProps {
 }
 
 export function ChatWindow({ conversationId, partnerName }: ChatWindowProps) {
-  const { ready, supabaseEnabled, user } = useProgress();
+  const { ready, supabaseEnabled, user, displayName } = useProgress();
   const [messages, setMessages] = useState<DirectMessage[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [attachment, setAttachment] = useState<{ file: File; preview: string } | null>(null);
+  const [typingUsers, setTypingUsers] = useState<string[]>([]);
+  const [hasMoreMessages, setHasMoreMessages] = useState(true);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const listRef = useRef<HTMLDivElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const atBottomRef = useRef(true);
   const channelRef = useRef<ReturnType<NonNullable<ReturnType<typeof getSupabaseClient>>['channel']> | null>(null);
+  const typingTimeoutRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
 
   const me = user?.id ?? '';
 
   const scrollToBottom = () => {
     if (listRef.current) {
       listRef.current.scrollTop = listRef.current.scrollHeight;
+    }
+  };
+
+  const handleTyping = () => {
+    const channel = channelRef.current;
+    if (!channel || !user || !displayName) return;
+
+    const isTyping = draft.length > 0;
+    if (isTyping) {
+      channel.send({
+        type: 'broadcast',
+        event: 'typing',
+        payload: { userId: user.id, userName: displayName, conversationId },
+      });
+
+      setTypingUsers((prev) => (prev.includes(user.id) ? prev : [...prev, user.id]));
+
+      const existing = typingTimeoutRef.current.get(user.id);
+      if (existing) clearTimeout(existing);
+      const timeout = setTimeout(() => {
+        channel.send({
+          type: 'broadcast',
+          event: 'typing_stop',
+          payload: { userId: user.id, conversationId },
+        });
+        setTypingUsers((prev) => prev.filter((id) => id !== user.id));
+        typingTimeoutRef.current.delete(user.id);
+      }, 3000);
+      typingTimeoutRef.current.set(user.id, timeout);
+    } else {
+      channel.send({
+        type: 'broadcast',
+        event: 'typing_stop',
+        payload: { userId: user.id, conversationId },
+      });
+      setTypingUsers((prev) => prev.filter((id) => id !== user.id));
+      const existing = typingTimeoutRef.current.get(user.id);
+      if (existing) clearTimeout(existing);
+      typingTimeoutRef.current.delete(user.id);
     }
   };
 
@@ -49,8 +93,9 @@ export function ChatWindow({ conversationId, partnerName }: ChatWindowProps) {
     setLoading(true);
     setError(null);
     try {
-      const list = await getMessages(conversationId);
+      const { messages: list, hasMore } = await getMessages(conversationId);
       setMessages(list);
+      setHasMoreMessages(hasMore);
       atBottomRef.current = true;
       scrollToBottom();
     } catch (caught) {
@@ -59,6 +104,23 @@ export function ChatWindow({ conversationId, partnerName }: ChatWindowProps) {
       setLoading(false);
     }
   }, [conversationId]);
+
+  const loadOlderMessages = useCallback(async () => {
+    if (loadingOlder || !hasMoreMessages || messages.length === 0) return;
+    setLoadingOlder(true);
+    setError(null);
+    try {
+      const oldest = messages[0];
+      const { messages: older, hasMore } = await getMessages(conversationId, 100, oldest.createdAt);
+      setMessages((prev) => [...older, ...prev]);
+      setHasMoreMessages(hasMore);
+      atBottomRef.current = false;
+    } catch (caught) {
+      setError(uiErrorMessage(caught));
+    } finally {
+      setLoadingOlder(false);
+    }
+  }, [conversationId, loadingOlder, hasMoreMessages, messages]);
 
   useEffect(() => {
     if (!ready || !supabaseEnabled || !user) return;
@@ -87,6 +149,25 @@ export function ChatWindow({ conversationId, partnerName }: ChatWindowProps) {
           scrollToBottom();
         },
       )
+      .on('broadcast', { event: 'typing' }, (payload: { payload: { userId: string; userName: string; conversationId: string } }) => {
+        const { userId } = payload.payload;
+        if (userId === user?.id) return;
+        setTypingUsers((prev) => (prev.includes(userId) ? prev : [...prev, userId]));
+        const existing = typingTimeoutRef.current.get(userId);
+        if (existing) clearTimeout(existing);
+        const timeout = setTimeout(() => {
+          setTypingUsers((prev) => prev.filter((id) => id !== userId));
+          typingTimeoutRef.current.delete(userId);
+        }, 3500);
+        typingTimeoutRef.current.set(userId, timeout);
+      })
+      .on('broadcast', { event: 'typing_stop' }, (payload: { payload: { userId: string } }) => {
+        const { userId } = payload.payload;
+        const existing = typingTimeoutRef.current.get(userId);
+        if (existing) clearTimeout(existing);
+        typingTimeoutRef.current.delete(userId);
+        setTypingUsers((prev) => prev.filter((id) => id !== userId));
+      })
       .subscribe();
 
     return () => {
@@ -201,6 +282,18 @@ export function ChatWindow({ conversationId, partnerName }: ChatWindowProps) {
         </div>
       </div>
 
+      {typingUsers.length > 0 ? (
+        <div className="chat-typing-indicator" role="status" aria-live="polite">
+          <span className="typing-dot" aria-hidden="true" />
+          <span className="typing-dot" aria-hidden="true" />
+          <span className="typing-dot" aria-hidden="true" />
+          <span className="typing-names">
+            {typingUsers.map((id) => (id === user?.id ? 'You' : partnerName)).join(', ')}
+            {typingUsers.length === 1 ? ' is typing…' : ' are typing…'}
+          </span>
+        </div>
+      ) : null}
+
       {error ? (
         <div className="chat-error-banner" role="alert">
           <XCircle size={16} aria-hidden="true" />
@@ -209,6 +302,18 @@ export function ChatWindow({ conversationId, partnerName }: ChatWindowProps) {
       ) : null}
 
       <div className="chat-messages" ref={listRef} role="log" aria-live="polite">
+        {hasMoreMessages && messages.length > 0 && !loadingOlder ? (
+          <button
+            type="button"
+            className="chat-load-more"
+            onClick={loadOlderMessages}
+          >
+            Load more messages
+          </button>
+        ) : null}
+        {loadingOlder && messages.length > 0 ? (
+          <p className="chat-loading">Loading older messages…</p>
+        ) : null}
         {loading ? (
           <p className="chat-loading">Loading messages…</p>
         ) : messages.length === 0 ? (
@@ -239,7 +344,7 @@ export function ChatWindow({ conversationId, partnerName }: ChatWindowProps) {
                   <div className="message-bubble">
                     {msg.attachmentId ? (
                       <div className="message-attachment">
-                        <img src={getAttachmentPublicUrl(msg.attachmentId)} alt="Attachment" loading="lazy" />
+                        <Image src={getAttachmentPublicUrl(msg.attachmentId)} alt="Attachment" width={200} height={200} unoptimized />
                         <p className="attachment-filename">{msg.body || 'Attachment'}</p>
                       </div>
                     ) : (
@@ -276,7 +381,7 @@ export function ChatWindow({ conversationId, partnerName }: ChatWindowProps) {
         <div className="compose-inner">
           {attachment ? (
             <div className="compose-attachment-preview">
-              <img src={attachment.preview} alt="Attachment preview" loading="lazy" />
+              <Image src={attachment.preview} alt="Attachment preview" width={200} height={200} unoptimized />
               <span className="attachment-file-name">{attachment.file.name}</span>
               <button type="button" className="compose-attachment-remove" onClick={removeAttachment}>
                 <XCircle size={16} aria-hidden="true" />
@@ -288,7 +393,10 @@ export function ChatWindow({ conversationId, partnerName }: ChatWindowProps) {
             type="text"
             value={draft}
             placeholder={attachment ? 'Add a caption…' : `Message ${partnerName}…`}
-            onChange={(event) => setDraft(event.target.value)}
+            onChange={(event) => {
+              setDraft(event.target.value);
+              handleTyping();
+            }}
             disabled={sending}
             autoComplete="off"
             spellCheck={false}

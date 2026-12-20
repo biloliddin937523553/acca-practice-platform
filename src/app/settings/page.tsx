@@ -1,8 +1,9 @@
 'use client';
 
 import Link from 'next/link';
+import Image from 'next/image';
 import { useState } from 'react';
-import { ArrowLeft, CheckCircle2, Image, Upload } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Image as ImageIcon, Upload } from 'lucide-react';
 import { LoadingState } from '@/components/LoadingState';
 import { useProgress } from '@/components/ProgressProvider';
 import { uploadAvatar, uiErrorMessage } from '@/lib/messaging';
@@ -103,9 +104,9 @@ export default function SettingsPage() {
           <div className="avatar-upload-section">
             <label className="avatar-picker" aria-label="Profile photo">
               {avatarUrl ? (
-                <img src={avatarUrl} alt="Profile photo" loading="lazy" />
+                <Image src={avatarUrl} alt="Profile photo" width={64} height={64} unoptimized />
               ) : (
-                <Image size={64} aria-hidden="true" />
+                <ImageIcon size={64} aria-hidden="true" />
               )}
               <input
                 type="file"

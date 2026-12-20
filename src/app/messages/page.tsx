@@ -59,14 +59,7 @@ export default function MessagesPage() {
         </aside>
 
         <section className="messages-main">
-          <ConversationsList
-            currentUserId={user.id}
-            onSelectConversation={(conversationId) => {
-              if (typeof window !== 'undefined') {
-                window.location.pathname = `/messages/${conversationId}`;
-              }
-            }}
-          />
+          <ConversationsList currentUserId={user.id} />
         </section>
       </div>
     </div>

@@ -912,3 +912,13 @@ export function useProgress(): ProgressContextValue {
   }
   return context;
 }
+
+export function useAuth() {
+  const { user, email, signOut, isAdmin, isBanned, banReason } = useProgress();
+  return { user, email, signOut, isAdmin, isBanned, banReason };
+}
+
+export function useProfile() {
+  const { displayName, avatarUrl, updateDisplayName, updateAvatarUrl } = useProgress();
+  return { displayName, avatarUrl, updateDisplayName, updateAvatarUrl };
+}

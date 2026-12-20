@@ -1,5 +1,6 @@
 'use client';
 
+import Image from 'next/image';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Search } from 'lucide-react';
 import { useProgress } from '@/components/ProgressProvider';
@@ -111,7 +112,7 @@ export function UserDirectory({
               <div className="directory-item-main">
                 <span className="avatar" aria-hidden="true">
                   {u.avatarUrl ? (
-                    <img src={u.avatarUrl} alt="" loading="lazy" />
+                    <Image src={u.avatarUrl} alt="" width={32} height={32} unoptimized />
                   ) : (
                     u.displayName.charAt(0).toUpperCase()
                   )}

@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import Image from 'next/image';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import {
@@ -171,7 +172,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="sidebar-foot">
           <div className="user-card">
             <div className="avatar" aria-hidden="true">
-              {avatarUrl ? <img src={avatarUrl} alt="" /> : initials(displayName)}
+              {avatarUrl ? <Image src={avatarUrl} alt="" width={32} height={32} unoptimized /> : initials(displayName)}
             </div>
             <div className="user-meta">
               <span className="user-name">{displayName}</span>

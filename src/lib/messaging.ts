@@ -169,22 +169,22 @@ export async function getConversations(): Promise<Conversation[]> {
   return conversations;
 }
 
-/** Fetches messages in a conversation, ordered oldest first. */
+/** Fetches messages in a conversation, ordered oldest first. Returns messages and whether more exist. */
 export async function getMessages(
   conversationId: string,
   limit = 100,
   before?: string,
-): Promise<DirectMessage[]> {
+): Promise<{ messages: DirectMessage[]; hasMore: boolean }> {
   const client = requireSupabase();
   const me = (await client.auth.getUser()).data.user;
-  if (!me) return [];
+  if (!me) return { messages: [], hasMore: false };
 
   let query = client
     .from('direct_messages')
     .select('id, conversation_id, sender_id, body, attachment_id, created_at, edited_at')
     .eq('conversation_id', conversationId)
     .order('created_at', { ascending: true })
-    .limit(limit);
+    .limit(limit + 1);
 
   if (before) {
     query = query.lt('created_at', before);
@@ -193,18 +193,25 @@ export async function getMessages(
   const { data, error } = await query;
   if (error) throw error;
 
+  const rows = data ?? [];
+  const hasMore = rows.length > limit;
+  const pageRows = hasMore ? rows.slice(0, limit) : rows;
+
   // Mark messages as read by the current user.
   await client.rpc('mark_messages_read', { p_conversation_id: conversationId });
 
-  return (data ?? []).map((m) => ({
-    id: m.id,
-    conversationId: m.conversation_id,
-    senderId: m.sender_id,
-    body: m.body,
-    attachmentId: m.attachment_id ?? null,
-    createdAt: m.created_at,
-    editedAt: m.edited_at ?? null,
-  }));
+  return {
+    messages: pageRows.map((m) => ({
+      id: m.id,
+      conversationId: m.conversation_id,
+      senderId: m.sender_id,
+      body: m.body,
+      attachmentId: m.attachment_id ?? null,
+      createdAt: m.created_at,
+      editedAt: m.edited_at ?? null,
+    })),
+    hasMore,
+  };
 }
 
 /** Sends a text message in a conversation. Returns the new message id. */
