@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import type { CSSProperties } from 'react';
-import { Check, CheckCircle2, FileText, RotateCcw, XCircle } from 'lucide-react';
+import { BookOpen, Check, CheckCircle2, FileText, RotateCcw, XCircle } from 'lucide-react';
 import {
   attemptTitle,
   formatDateTime,
@@ -17,6 +17,7 @@ import {
   formatCorrectAnswer,
   formatUserAnswer,
 } from '@/lib/questions';
+import { studyLinkForQuestion } from '@/lib/studyLinks';
 import type { Attempt, AttemptAnswer, Paper, Question, WrittenQuestion } from '@/types';
 
 interface AttemptReviewProps {
@@ -72,6 +73,22 @@ export function AttemptReview({ attempt, paper, justCompleted = false }: Attempt
   const ringStyle = {
     '--score-angle': `${Math.max(0, Math.min(100, scorePercent)) * 3.6}deg`,
   } as CSSProperties;
+
+  // Weak subtopics: group missed or "not sure" answers by their subtopic tag.
+  const weakMap = new Map<string, { label: string; missed: number; total: number }>();
+  for (const entry of entries) {
+    if (entry.kind !== 'ot') continue;
+    const label = entry.question.standard ?? topicName(paper, entry.question.topicId);
+    const key = entry.question.chapterId ?? label;
+    const current = weakMap.get(key) ?? { label, missed: 0, total: 0 };
+    current.total += 1;
+    const wrong = !(entry.answer?.isCorrect ?? false);
+    if (wrong || entry.answer?.guessed) current.missed += 1;
+    weakMap.set(key, current);
+  }
+  const weakAreas = Array.from(weakMap.values())
+    .filter((item) => item.missed > 0)
+    .sort((a, b) => b.missed - a.missed || a.label.localeCompare(b.label));
 
   return (
     <div className="result-shell">
@@ -153,6 +170,34 @@ export function AttemptReview({ attempt, paper, justCompleted = false }: Attempt
         </div>
       </section>
 
+      {justCompleted ? (
+        <section className="card weak-summary" aria-label="Session summary">
+          <h2 className="section-title">Session summary</h2>
+          {weakAreas.length > 0 ? (
+            <>
+              <p className="section-subtitle">
+                Subtopics to revise next (missed answers or answers marked not sure):
+              </p>
+              <ul className="weak-list">
+                {weakAreas.slice(0, 6).map((item) => (
+                  <li key={item.label}>
+                    <span className="weak-name">{item.label}</span>
+                    <span className="weak-count">
+                      {item.missed} of {item.total} to review
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <p className="section-subtitle">
+              No weak subtopics in this session. Every answer was correct and none were marked
+              not sure.
+            </p>
+          )}
+        </section>
+      ) : null}
+
       <div className="section-title-row">
         <div>
           <h2 className="section-title">Question review</h2>
@@ -232,6 +277,7 @@ export function AttemptReview({ attempt, paper, justCompleted = false }: Attempt
                   {isCorrect ? 'Correct' : wasAnswered ? 'Incorrect' : 'Not answered'}
                 </span>
                 {question.standard ? <span className="q-standard">{question.standard}</span> : null}
+                {answer?.guessed ? <span className="chip chip-amber">Marked not sure</span> : null}
                 {question.taxYear ? (
                   <span className="q-standard q-tax-year">Tax year {question.taxYear}</span>
                 ) : null}
@@ -291,6 +337,14 @@ export function AttemptReview({ attempt, paper, justCompleted = false }: Attempt
               <div className="review-explanation">
                 <span className="review-explanation-label">Explanation</span>
                 <p>{question.explanation}</p>
+                {(() => {
+                  const link = studyLinkForQuestion(question);
+                  return link ? (
+                    <Link href={link.href} className="study-link">
+                      <BookOpen size={15} aria-hidden="true" /> {link.label}
+                    </Link>
+                  ) : null;
+                })()}
               </div>
             </article>
           );

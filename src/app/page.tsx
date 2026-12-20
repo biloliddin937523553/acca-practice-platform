@@ -7,7 +7,6 @@ import {
   BookOpen,
   BookOpenCheck,
   CheckCircle2,
-  HardDrive,
   RotateCcw,
   Target,
   Timer,
@@ -16,6 +15,7 @@ import {
   Users,
 } from 'lucide-react';
 import { LoadingState } from '@/components/LoadingState';
+import { LocalModeBanner } from '@/components/LocalModeBanner';
 import { useProgress } from '@/components/ProgressProvider';
 import {
   attemptTitle,
@@ -28,14 +28,22 @@ import {
 import { getDefaultPaper, paperStats } from '@/lib/questions';
 
 export default function DashboardPage() {
-  const { ready, attempts, reviewQueue, dataSource, displayName, syncError, supabaseEnabled } =
-    useProgress();
+  const {
+    ready,
+    attempts,
+    reviewQueue,
+    dataSource,
+    displayName,
+    syncError,
+    supabaseEnabled,
+    questionProgress,
+  } = useProgress();
 
   if (!ready) return <LoadingState label="Loading your progress…" />;
 
   const paper = getDefaultPaper();
   const stats = paperStats(paper);
-  const progress = paperProgress(paper, attempts);
+  const progress = paperProgress(paper, attempts, questionProgress);
   const paperAttempts = attempts
     .filter((attempt) => attempt.paperId === paper.id)
     .sort((a, b) => new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime());
@@ -64,24 +72,7 @@ export default function DashboardPage() {
       </div>
 
       {dataSource === 'local' ? (
-        <div className="banner banner-info">
-          <HardDrive size={19} aria-hidden="true" />
-          <div className="banner-body">
-            <strong>
-              {supabaseEnabled
-                ? 'You are practising in local mode.'
-                : 'Local mode is on.'}
-            </strong>
-            <span>
-              {supabaseEnabled
-                ? 'Progress is saved in this browser. Sign in to save it to your account and join a class group.'
-                : 'Progress is saved in this browser only. Add Supabase keys to turn on accounts and class groups (see README).'}
-            </span>
-          </div>
-          <Link href="/login" className="btn btn-secondary btn-sm">
-            {supabaseEnabled ? 'Sign in' : 'Account setup'}
-          </Link>
-        </div>
+        <LocalModeBanner supabaseEnabled={supabaseEnabled} variant="dashboard" />
       ) : null}
 
       {syncError ? (
