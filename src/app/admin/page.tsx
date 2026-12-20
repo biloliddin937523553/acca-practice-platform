@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
+  BookOpen,
   Check,
   Clock,
   KeyRound,
@@ -19,11 +20,13 @@ import {
   XCircle,
 } from 'lucide-react';
 import { LoadingState } from '@/components/LoadingState';
+import { StudyBookManager } from '@/components/StudyBookManager';
 import { useProgress } from '@/components/ProgressProvider';
 import { formatDateTime } from '@/lib/attempts';
 import { uiErrorMessage } from '@/lib/errors';
 import { DEFAULT_CLASS_RULES, MAX_RULES_LENGTH } from '@/lib/classRules';
 import { getSupabaseClient } from '@/lib/supabase/client';
+import '../study/study.css';
 import './admin-accounts.css';
 
 interface AdminProfileRow {
@@ -479,9 +482,9 @@ export default function AdminPage() {
           <p className="eyebrow">Class admin</p>
           <h1 className="page-title">Admin area</h1>
           <p className="page-subtitle">
-            See every registered account, send password reset emails, set class rules, manage class
-            groups, read and delete messages from every user, and ban or unban accounts. Changes
-            apply for everyone in the cloud database.
+            See every registered account, send password reset emails, upload private study books,
+            set class rules, manage class groups, read and delete messages from every user, and ban
+            or unban accounts. Changes apply for everyone in the cloud database.
           </p>
         </div>
         <button
@@ -686,6 +689,26 @@ export default function AdminPage() {
                 })}
               </ul>
             )}
+          </section>
+
+          <section className="card admin-section" aria-label="Study books">
+            <div className="admin-section-head">
+              <div>
+                <h2>Study books</h2>
+                <p>
+                  Upload or replace the private PDF for FR and TX. Files go to the private
+                  study-books bucket, not the public website. Only admins can open the book pages.
+                  Each file can be up to 50 MB.
+                </p>
+              </div>
+              <span className="chip chip-soft">
+                <BookOpen size={14} aria-hidden="true" /> Admin only
+              </span>
+            </div>
+            <div className="study-book-admin-grid">
+              <StudyBookManager paper="fr" />
+              <StudyBookManager paper="tx" />
+            </div>
           </section>
 
           <section className="card admin-section" aria-label="Class rules">
