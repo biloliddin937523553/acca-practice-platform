@@ -90,10 +90,10 @@ export const areaAQuestions: Question[] = [
     standard: 'General Anti-Abuse Rule',
     prompt: 'What is the main purpose of the General Anti-Abuse Rule (GAAR)?',
     options: [
-      'To penalise every taxpayer who makes a tax planning claim.',
+      'To penalise every taxpayer who makes a tax planning claim that reduces the amount of tax payable.',
       'To target abusive tax arrangements that achieve a tax advantage that is not consistent with the intended policy of the law.',
-      'To replace the self-assessment system with an HMRC assessment for all taxpayers.',
-      'To exempt all transactions between family members from tax.',
+      'To replace the self-assessment system with an HMRC assessment for all taxpayers who use tax advisers.',
+      'To exempt all transactions between family members from tax where the parties are connected persons.',
     ],
     correctOption: 1,
     explanation:
