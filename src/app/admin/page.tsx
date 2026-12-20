@@ -31,6 +31,7 @@ import { useAdminConsole } from '@/app/admin/useAdminConsole';
 import { StudentActivityModal } from '@/app/admin/StudentActivityModal';
 import { MessagesSection } from '@/app/admin/MessagesSection';
 import { AuditLogSection } from '@/app/admin/AuditLogSection';
+import { ProfileAvatar } from '@/components/ProfileAvatar';
 import type { AdminAccount, AccountSort } from '@/app/admin/types';
 import { MAX_RULES_LENGTH } from '@/lib/classRules';
 import '../study/study.css';
@@ -238,6 +239,12 @@ export default function AdminPage() {
     const displayName = account.display_name?.trim() || 'Student';
     return (
       <li key={account.id} className="admin-member-row">
+        <ProfileAvatar
+          userId={account.id}
+          displayName={account.display_name}
+          avatarUrl={account.avatar_url}
+          size={40}
+        />
         <span className="admin-member-main">
           <span className="admin-member-name">
             {displayName}

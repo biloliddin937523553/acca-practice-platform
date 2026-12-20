@@ -19,6 +19,8 @@ interface ProfileRow {
   banned: boolean | null;
   ban_reason: string | null;
   created_at?: string | null;
+  avatar_url?: string | null;
+  bio?: string | null;
 }
 
 interface AccountRpcRow extends ProfileRow {
@@ -43,6 +45,8 @@ function mapAccount(row: ProfileRow | AccountRpcRow): AdminAccount {
     attempt_count: 'attempt_count' in row ? Number(row.attempt_count ?? 0) : 0,
     avg_score_pct: 'avg_score_pct' in row && row.avg_score_pct != null ? Number(row.avg_score_pct) : null,
     last_attempt_at: 'last_attempt_at' in row ? (row.last_attempt_at ?? null) : null,
+    avatar_url: 'avatar_url' in row ? (row.avatar_url ?? null) : null,
+    bio: 'bio' in row ? (row.bio ?? null) : null,
   };
 }
 
@@ -256,7 +260,7 @@ export function useAdminConsole() {
       } catch (caught) {
         const { data: fallbackData, error: fallbackError } = await supabase
           .from('profiles')
-          .select('id, display_name, email, role, banned, ban_reason, created_at')
+          .select('id, display_name, email, role, banned, ban_reason, created_at, avatar_url, bio')
           .order('display_name', { ascending: true });
         if (fallbackError) throw fallbackError;
         loadedAccounts = ((fallbackData ?? []) as ProfileRow[]).map(mapAccount);

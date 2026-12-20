@@ -3258,7 +3258,7 @@ code {
     bottom: 0;
     z-index: 40;
     display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(7, minmax(0, 1fr));
     padding: 6px 6px calc(7px + env(safe-area-inset-bottom, 0px));
     background: rgba(255, 255, 255, 0.97);
     border-top: 1px solid var(--border);
@@ -3757,6 +3757,43 @@ code {
   color: var(--ink);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.chat-message-body {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.chat-message.is-me .profile-avatar {
+  display: none;
+}
+
+.profile-avatar {
+  display: inline-block;
+  flex: none;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+}
+
+.profile-avatar-fallback {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 750;
+  color: var(--primary-strong);
+  background: var(--primary-soft);
+}
+
+.sidebar-profile-link {
+  display: inline-flex;
+  border-radius: 50%;
+  line-height: 0;
+}
+
+.sidebar-profile-link:hover .profile-avatar {
+  box-shadow: 0 0 0 2px var(--primary);
 }
 
 .chat-error {

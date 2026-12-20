@@ -11,6 +11,7 @@ import {
   Home,
   LogIn,
   LogOut,
+  MessageSquare,
   RotateCcw,
   ShieldCheck,
   Timer,
@@ -18,6 +19,7 @@ import {
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Brand } from '@/components/Brand';
+import { ProfileAvatar } from '@/components/ProfileAvatar';
 import { useProgress } from '@/components/ProgressProvider';
 
 interface NavItem {
@@ -42,6 +44,13 @@ const NAV_ITEMS: NavItem[] = [
     shortLabel: 'Study',
     icon: BookOpen,
     matches: (pathname) => pathname === '/study' || pathname.startsWith('/study/'),
+  },
+  {
+    href: '/messages',
+    label: 'Messages',
+    shortLabel: 'Messages',
+    icon: MessageSquare,
+    matches: (pathname) => pathname === '/messages' || pathname.startsWith('/messages/'),
   },
   {
     href: '/practice',
@@ -88,17 +97,10 @@ const ADMIN_NAV_ITEM: NavItem = {
   matches: (pathname) => pathname === '/admin',
 };
 
-function initials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return 'S';
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-}
-
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname() ?? '/';
   const router = useRouter();
-  const { user, email, displayName, dataSource, isAdmin, signOut } = useProgress();
+  const { user, email, displayName, avatarUrl, dataSource, isAdmin, signOut } = useProgress();
 
   if (pathname === '/login' || pathname === '/reset-password') {
     return <>{children}</>;
@@ -137,9 +139,14 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         <div className="sidebar-foot">
           <div className="user-card">
-            <div className="avatar" aria-hidden="true">
-              {initials(displayName)}
-            </div>
+            <Link href="/profile" className="sidebar-profile-link" aria-label="Your profile">
+              <ProfileAvatar
+                userId={user?.id}
+                displayName={displayName}
+                avatarUrl={avatarUrl}
+                size={40}
+              />
+            </Link>
             <div className="user-meta">
               <span className="user-name">{displayName}</span>
               <span className="user-email">{email ?? 'Saved in this browser'}</span>
@@ -176,9 +183,14 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <ShieldCheck size={18} aria-hidden="true" />
               </Link>
             ) : null}
-            <Link href="/login" className="mobile-account" aria-label="Account and sign in">
+            <Link href={user ? '/profile' : '/login'} className="mobile-account" aria-label="Your profile">
               {user ? (
-                <span className="avatar avatar-sm">{initials(displayName)}</span>
+                <ProfileAvatar
+                  userId={user.id}
+                  displayName={displayName}
+                  avatarUrl={avatarUrl}
+                  size={32}
+                />
               ) : (
                 <span className="mobile-signin">
                   <LogIn size={16} aria-hidden="true" /> Sign in

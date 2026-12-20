@@ -31,6 +31,7 @@ interface ProgressContextValue {
   user: User | null;
   email: string | null;
   displayName: string;
+  avatarUrl: string | null;
   dataSource: DataSource;
   syncError: string | null;
   isAdmin: boolean;
@@ -208,12 +209,14 @@ interface ProfileRow {
   role?: string | null;
   banned?: boolean | null;
   ban_reason?: string | null;
+  avatar_url?: string | null;
 }
 
 export function ProgressProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [displayName, setDisplayName] = useState(DEFAULT_LOCAL_NAME);
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [dataSource, setDataSource] = useState<DataSource>('local');
   const [syncError, setSyncError] = useState<string | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
@@ -260,7 +263,7 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
     // Ask for the admin columns first. Fall back to the basic profile if the schema has not been re-run yet.
     const fullProfile = await supabase
       .from('profiles')
-      .select('display_name, role, banned, ban_reason')
+      .select('display_name, role, banned, ban_reason, avatar_url')
       .eq('id', nextUser.id)
       .maybeSingle();
     let profileData = (fullProfile.data as ProfileRow | null) ?? null;
@@ -287,6 +290,7 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
       setReviewQueue([]);
       setSyncError(friendlyError(firstError));
       setDisplayName(profileData?.display_name || nameFromUser(nextUser));
+      setAvatarUrl(profileData?.avatar_url ?? null);
       setIsAdmin(false);
       setIsBanned(false);
       setBanReason(null);
@@ -333,6 +337,7 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
     setReviewQueue(loadedQueue);
     const profileName = profileData?.display_name?.trim();
     setDisplayName(profileName || nameFromUser(nextUser));
+    setAvatarUrl(profileData?.avatar_url ?? null);
     setIsAdmin(profileData?.role === 'admin');
     setIsBanned(Boolean(profileData?.banned));
     setBanReason(profileData?.ban_reason?.trim() || null);
@@ -349,6 +354,7 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
         setDataSource('cloud');
         setReady(false);
         setDisplayName(nameFromUser(nextUser));
+        setAvatarUrl(null);
         setIsAdmin(false);
         setIsBanned(false);
         setBanReason(null);
@@ -361,6 +367,7 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
       if (!mountedRef.current) return;
       setDataSource('local');
       setSyncError(null);
+      setAvatarUrl(null);
       setIsAdmin(false);
       setIsBanned(false);
       setBanReason(null);
@@ -383,6 +390,7 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
         setIsAdmin(false);
         setIsBanned(false);
         setBanReason(null);
+        setAvatarUrl(null);
         setDisplayName(readLocalName());
         commitLocal(readLocalState());
         setReady(true);
@@ -618,6 +626,7 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
       user,
       email: user?.email ?? null,
       displayName,
+      avatarUrl,
       dataSource,
       syncError,
       isAdmin,
@@ -635,6 +644,7 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
       ready,
       user,
       displayName,
+      avatarUrl,
       dataSource,
       syncError,
       isAdmin,

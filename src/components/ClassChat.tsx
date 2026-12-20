@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { MessageCircle, Send, XCircle } from 'lucide-react';
+import { ProfileAvatar } from '@/components/ProfileAvatar';
 import { useProgress } from '@/components/ProgressProvider';
 import { getSupabaseClient } from '@/lib/supabase/client';
 import { uiErrorMessage } from '@/lib/errors';
@@ -18,6 +19,7 @@ interface MessageRow {
 interface ProfileRow {
   id: string;
   display_name: string | null;
+  avatar_url: string | null;
 }
 
 const POLL_MS = 5000;
@@ -79,15 +81,17 @@ export function ClassChat({
       const rows = (messageData ?? []) as MessageRow[];
       const userIds = Array.from(new Set(rows.map((row) => row.user_id)));
       const nameMap = new Map<string, string>();
+      const avatarMap = new Map<string, string | null>();
 
       if (userIds.length > 0) {
         const { data: profileData } = await supabase
           .from('profiles')
-          .select('id, display_name')
+          .select('id, display_name, avatar_url')
           .in('id', userIds);
         for (const profile of (profileData ?? []) as ProfileRow[]) {
           const name = profile.display_name?.trim();
           if (name) nameMap.set(profile.id, name);
+          avatarMap.set(profile.id, profile.avatar_url ?? null);
         }
       }
 
@@ -97,6 +101,7 @@ export function ClassChat({
         userId: row.user_id,
         authorName:
           nameMap.get(row.user_id) ?? (row.user_id === currentUserId ? currentName : 'Student'),
+        authorAvatar: avatarMap.get(row.user_id) ?? null,
         body: row.body,
         createdAt: row.created_at,
         isMe: row.user_id === currentUserId,
@@ -214,13 +219,23 @@ export function ClassChat({
               key={message.id}
               className={message.isMe ? 'chat-message is-me' : 'chat-message'}
             >
-              <div className="chat-meta">
-                <span className="chat-author">
-                  {message.isMe ? `${message.authorName} (you)` : message.authorName}
-                </span>
-                <span className="chat-time">{formatMessageTime(message.createdAt)}</span>
+              {!message.isMe ? (
+                <ProfileAvatar
+                  userId={message.userId}
+                  displayName={message.authorName}
+                  avatarUrl={message.authorAvatar}
+                  size={34}
+                />
+              ) : null}
+              <div className="chat-message-body">
+                <div className="chat-meta">
+                  <span className="chat-author">
+                    {message.isMe ? `${message.authorName} (you)` : message.authorName}
+                  </span>
+                  <span className="chat-time">{formatMessageTime(message.createdAt)}</span>
+                </div>
+                <p className="chat-body">{message.body}</p>
               </div>
-              <p className="chat-body">{message.body}</p>
             </div>
           ))
         )}

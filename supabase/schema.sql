@@ -34,6 +34,8 @@ alter table public.profiles add column if not exists role text not null default 
 alter table public.profiles add column if not exists banned boolean not null default false;
 alter table public.profiles add column if not exists ban_reason text;
 alter table public.profiles add column if not exists banned_at timestamptz;
+alter table public.profiles add column if not exists avatar_url text;
+alter table public.profiles add column if not exists bio text;
 
 -- Class rules: one shared row (id = 1) that an admin can edit.
 create table if not exists public.class_rules (
@@ -466,7 +468,9 @@ returns table (
   last_activity_at timestamptz,
   attempt_count integer,
   avg_score_pct integer,
-  last_attempt_at timestamptz
+  last_attempt_at timestamptz,
+  avatar_url text,
+  bio text
 )
 language plpgsql
 stable
@@ -494,7 +498,9 @@ begin
       ) as last_activity_at,
       coalesce(stats.attempt_count, 0) as attempt_count,
       stats.avg_score_pct,
-      stats.last_attempt_at
+      stats.last_attempt_at,
+      p.avatar_url,
+      p.bio
     from public.profiles p
     left join lateral (
       select
@@ -689,7 +695,7 @@ grant select on table public.admin_audit_log to authenticated;
 -- Admins can read every profile. Role, banned and ban_reason are changed by SQL or the admin RPC only.
 grant select on table public.profiles to authenticated;
 grant insert (id, display_name) on table public.profiles to authenticated;
-grant update (display_name) on table public.profiles to authenticated;
+grant update (display_name, avatar_url, bio) on table public.profiles to authenticated;
 
 -- Class rules: everyone can read the rules. Only admins can update them (checked by RLS).
 grant select on table public.class_rules to anon, authenticated;
@@ -1037,3 +1043,264 @@ grant execute on function public.admin_set_ban(uuid, boolean, text) to authentic
 grant execute on function public.admin_list_accounts() to authenticated;
 grant execute on function public.admin_log_action(text, text, text, text, jsonb) to authenticated;
 grant execute on function public.admin_set_role(uuid, text) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Profile photos and direct messages (Telegram-style)
+-- ---------------------------------------------------------------------------
+
+-- Avatar bucket: public read, but uploads/replacements/deletes are restricted
+-- to the folder that belongs to the signed-in user.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('avatars', 'avatars', true, 5242880, array['image/png', 'image/jpeg', 'image/webp'])
+on conflict (id) do update
+  set public = true,
+      file_size_limit = 5242880,
+      allowed_mime_types = array['image/png', 'image/jpeg', 'image/webp'];
+
+drop policy if exists "avatars_storage_read" on storage.objects;
+create policy "avatars_storage_read"
+  on storage.objects for select
+  to anon, authenticated
+  using (bucket_id = 'avatars');
+
+drop policy if exists "avatars_storage_insert_own" on storage.objects;
+create policy "avatars_storage_insert_own"
+  on storage.objects for insert
+  to authenticated
+  with check (
+    bucket_id = 'avatars'
+    and (storage.foldername(name))[1] = (select auth.uid())::text
+  );
+
+drop policy if exists "avatars_storage_update_own" on storage.objects;
+create policy "avatars_storage_update_own"
+  on storage.objects for update
+  to authenticated
+  using (
+    bucket_id = 'avatars'
+    and (storage.foldername(name))[1] = (select auth.uid())::text
+  )
+  with check (
+    bucket_id = 'avatars'
+    and (storage.foldername(name))[1] = (select auth.uid())::text
+  );
+
+drop policy if exists "avatars_storage_delete_own" on storage.objects;
+create policy "avatars_storage_delete_own"
+  on storage.objects for delete
+  to authenticated
+  using (
+    bucket_id = 'avatars'
+    and (storage.foldername(name))[1] = (select auth.uid())::text
+  );
+
+-- Built-in stickers. Images live in /public/stickers and are referenced by id.
+create table if not exists public.stickers (
+  id text primary key,
+  name text not null,
+  image_url text not null,
+  is_animated boolean not null default false
+);
+
+insert into public.stickers (id, name, image_url, is_animated) values
+  ('smile', 'Smile', '/stickers/smile.svg', false),
+  ('heart', 'Heart', '/stickers/heart.svg', false),
+  ('thumbs', 'Thumbs up', '/stickers/thumbs.svg', false),
+  ('fire', 'Fire', '/stickers/fire.svg', false),
+  ('party', 'Party', '/stickers/party.svg', false),
+  ('lightbulb', 'Lightbulb', '/stickers/lightbulb.svg', false),
+  ('clap', 'Clap', '/stickers/clap.svg', false),
+  ('rocket', 'Rocket', '/stickers/rocket.svg', false)
+on conflict (id) do nothing;
+
+alter table public.stickers enable row level security;
+
+drop policy if exists "stickers_select_all" on public.stickers;
+create policy "stickers_select_all"
+  on public.stickers for select
+  to anon, authenticated
+  using (true);
+
+revoke all on table public.stickers from anon, authenticated;
+grant select on table public.stickers to anon, authenticated;
+
+-- Direct-message threads: one row per unordered pair of users.
+create table if not exists public.dm_threads (
+  id uuid primary key default gen_random_uuid(),
+  user_low uuid not null references auth.users (id) on delete cascade,
+  user_high uuid not null references auth.users (id) on delete cascade,
+  created_at timestamptz not null default now(),
+  last_message_at timestamptz not null default now(),
+  constraint dm_threads_not_self check (user_low <> user_high),
+  constraint dm_threads_ordered check (user_low < user_high)
+);
+
+create unique index if not exists dm_threads_pair_idx
+  on public.dm_threads (user_low, user_high);
+create index if not exists dm_threads_last_message_idx
+  on public.dm_threads (last_message_at desc);
+
+-- One row per message. Text and sticker messages are supported; image is
+-- reserved for future uploads and keeps the type check stable.
+create table if not exists public.dm_messages (
+  id uuid primary key default gen_random_uuid(),
+  thread_id uuid not null references public.dm_threads (id) on delete cascade,
+  sender_id uuid not null references auth.users (id) on delete cascade,
+  message_type text not null default 'text'
+    check (message_type in ('text', 'sticker', 'image')),
+  sticker_id text references public.stickers (id) on delete set null,
+  body text,
+  created_at timestamptz not null default now(),
+  read_at timestamptz,
+  constraint dm_messages_text_body check (
+    message_type <> 'text'
+    or (body is not null and char_length(trim(body)) between 1 and 1000)
+  ),
+  constraint dm_messages_sticker check (
+    message_type <> 'sticker' or sticker_id is not null
+  )
+);
+
+create index if not exists dm_messages_thread_idx
+  on public.dm_messages (thread_id, created_at);
+create index if not exists dm_messages_sender_idx
+  on public.dm_messages (sender_id);
+
+-- Per-user read position inside a thread, used for unread counts and seen ticks.
+create table if not exists public.dm_reads (
+  thread_id uuid not null references public.dm_threads (id) on delete cascade,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  last_read_at timestamptz not null default now(),
+  primary key (thread_id, user_id)
+);
+
+create index if not exists dm_reads_user_idx
+  on public.dm_reads (user_id);
+
+alter table public.dm_threads enable row level security;
+alter table public.dm_messages enable row level security;
+alter table public.dm_reads enable row level security;
+
+drop policy if exists "dm_threads_select_participant" on public.dm_threads;
+create policy "dm_threads_select_participant"
+  on public.dm_threads for select
+  to authenticated
+  using ((select auth.uid()) = user_low or (select auth.uid()) = user_high);
+
+drop policy if exists "dm_messages_select_participant" on public.dm_messages;
+create policy "dm_messages_select_participant"
+  on public.dm_messages for select
+  to authenticated
+  using (public.is_dm_participant(thread_id));
+
+drop policy if exists "dm_messages_insert_own" on public.dm_messages;
+create policy "dm_messages_insert_own"
+  on public.dm_messages for insert
+  to authenticated
+  with check (
+    (select auth.uid()) = sender_id
+    and not public.is_banned()
+    and public.is_dm_participant(thread_id)
+  );
+
+drop policy if exists "dm_reads_own" on public.dm_reads;
+create policy "dm_reads_own"
+  on public.dm_reads for all
+  to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
+
+revoke all on table public.dm_threads from anon, authenticated;
+revoke all on table public.dm_messages from anon, authenticated;
+revoke all on table public.dm_reads from anon, authenticated;
+
+grant select on table public.dm_threads to authenticated;
+grant select, insert on table public.dm_messages to authenticated;
+grant select, insert, update, delete on table public.dm_reads to authenticated;
+
+-- Helper: is the signed-in user a participant of this thread?
+create or replace function public.is_dm_participant(p_thread_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.dm_threads t
+    where t.id = p_thread_id
+      and ((select auth.uid()) = t.user_low or (select auth.uid()) = t.user_high)
+  );
+$$;
+
+-- Directory of non-banned users for the "new chat" picker. Returns only the
+-- fields a user needs to see someone's account (no emails or private data).
+create or replace function public.list_users()
+returns table (
+  id uuid,
+  display_name text,
+  avatar_url text
+)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select
+    p.id,
+    coalesce(nullif(trim(p.display_name), ''), 'Student'),
+    p.avatar_url
+  from public.profiles p
+  where p.banned = false
+  order by p.display_name asc;
+$$;
+
+-- Open (or reuse) a direct-message thread between the caller and another user.
+create or replace function public.open_dm(p_other uuid)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_low uuid;
+  v_high uuid;
+  v_id uuid;
+begin
+  if auth.uid() is null then
+    raise exception 'You must be signed in.';
+  end if;
+
+  if p_other is null or p_other = auth.uid() then
+    raise exception 'Choose another account to message.';
+  end if;
+
+  if not exists (
+    select 1 from public.profiles where id = p_other and banned = false
+  ) then
+    raise exception 'This account cannot be messaged right now.';
+  end if;
+
+  v_low := least(auth.uid(), p_other);
+  v_high := greatest(auth.uid(), p_other);
+
+  insert into public.dm_threads (user_low, user_high)
+  values (v_low, v_high)
+  on conflict (user_low, user_high) do nothing;
+
+  select id into v_id
+  from public.dm_threads
+  where user_low = v_low and user_high = v_high;
+
+  return v_id;
+end;
+$$;
+
+revoke all on function public.is_dm_participant(uuid) from public, anon, authenticated;
+revoke all on function public.list_users() from public, anon, authenticated;
+revoke all on function public.open_dm(uuid) from public, anon, authenticated;
+
+grant execute on function public.is_dm_participant(uuid) to authenticated;
+grant execute on function public.list_users() to authenticated;
+grant execute on function public.open_dm(uuid) to authenticated;

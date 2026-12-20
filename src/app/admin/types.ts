@@ -12,6 +12,8 @@ export interface AdminAccount {
   attempt_count: number;
   avg_score_pct: number | null;
   last_attempt_at: string | null;
+  avatar_url: string | null;
+  bio: string | null;
 }
 
 export interface AdminGroup {

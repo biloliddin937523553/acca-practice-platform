@@ -159,6 +159,7 @@ export interface ChatMessage {
   groupId: string;
   userId: string;
   authorName: string;
+  authorAvatar?: string | null;
   body: string;
   createdAt: string;
   isMe: boolean;
