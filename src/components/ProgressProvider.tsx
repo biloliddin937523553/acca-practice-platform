@@ -12,7 +12,13 @@ import {
 } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { getSupabaseClient, isSupabaseConfigured } from '@/lib/supabase/client';
-import type { Attempt, AttemptInput, ReviewItem } from '@/types';
+import type {
+  Attempt,
+  AttemptInput,
+  AttemptMode,
+  QuestionProgressEntry,
+  ReviewItem,
+} from '@/types';
 
 const LOCAL_KEY = 'reconcile-fr-progress-v1';
 const LOCAL_NAME_KEY = 'reconcile-fr-name-v1';
@@ -21,6 +27,17 @@ const DEFAULT_LOCAL_NAME = 'Guest learner';
 interface LocalState {
   attempts: Attempt[];
   reviewQueue: ReviewItem[];
+  questionProgress: QuestionProgressEntry[];
+}
+
+export interface RecordAnswerInput {
+  paperId: string;
+  topicId: string | null;
+  questionId: string;
+  selectedAnswer: string | null;
+  isCorrect: boolean;
+  guessed?: boolean;
+  mode: AttemptMode;
 }
 
 type DataSource = 'local' | 'cloud';
@@ -38,7 +55,9 @@ interface ProgressContextValue {
   banReason: string | null;
   attempts: Attempt[];
   reviewQueue: ReviewItem[];
+  questionProgress: QuestionProgressEntry[];
   saveAttempt: (input: AttemptInput) => Promise<Attempt>;
+  recordAnswer: (input: RecordAnswerInput) => Promise<void>;
   removeReviewItem: (paperId: string, questionId: string) => Promise<void>;
   updateDisplayName: (name: string) => Promise<void>;
   refresh: () => Promise<void>;
@@ -55,10 +74,10 @@ function makeId(): string {
 }
 
 function readLocalState(): LocalState {
-  if (typeof window === 'undefined') return { attempts: [], reviewQueue: [] };
+  if (typeof window === 'undefined') return { attempts: [], reviewQueue: [], questionProgress: [] };
   try {
     const raw = window.localStorage.getItem(LOCAL_KEY);
-    if (!raw) return { attempts: [], reviewQueue: [] };
+    if (!raw) return { attempts: [], reviewQueue: [], questionProgress: [] };
     const parsed = JSON.parse(raw) as Partial<LocalState>;
     const attempts = Array.isArray(parsed.attempts)
       ? parsed.attempts.filter(
@@ -76,9 +95,17 @@ function readLocalState(): LocalState {
             typeof item.paperId === 'string',
         )
       : [];
-    return { attempts, reviewQueue };
+    const questionProgress = Array.isArray(parsed.questionProgress)
+      ? parsed.questionProgress.filter(
+          (item): item is QuestionProgressEntry =>
+            Boolean(item) &&
+            typeof item.questionId === 'string' &&
+            typeof item.paperId === 'string',
+        )
+      : [];
+    return { attempts, reviewQueue, questionProgress };
   } catch {
-    return { attempts: [], reviewQueue: [] };
+    return { attempts: [], reviewQueue: [], questionProgress: [] };
   }
 }
 
@@ -99,44 +126,73 @@ function readLocalName(): string {
 const queueKey = (paperId: string, questionId: string) => `${paperId}::${questionId}`;
 
 /**
+ * Review-list rules for one answer:
+ * - a wrong answer is added to the list, or its miss count goes up;
+ * - an answer marked "Guessed / not sure" is added (or kept) even when it is correct;
+ * - review session: a correct answer that was not guessed clears the question.
+ */
+function applySingleAnswer(
+  current: ReviewItem[],
+  paperId: string,
+  questionId: string,
+  isCorrect: boolean,
+  guessed: boolean,
+  mode: AttemptMode,
+  at: string,
+): ReviewItem[] {
+  let next = current.map((item) => ({ ...item }));
+  const index = next.findIndex(
+    (item) => item.paperId === paperId && item.questionId === questionId,
+  );
+
+  if (isCorrect) {
+    if (guessed) {
+      if (index >= 0) {
+        next[index] = { ...next[index], guessed: true, lastWrongAt: at };
+      } else {
+        next.push({ paperId, questionId, wrongCount: 1, lastWrongAt: at, guessed: true });
+      }
+      return next;
+    }
+    if (mode === 'review' && index >= 0) {
+      next = next.filter((_, i) => i !== index);
+    }
+    return next;
+  }
+
+  if (index >= 0) {
+    next[index] = {
+      ...next[index],
+      wrongCount: next[index].wrongCount + 1,
+      lastWrongAt: at,
+      guessed: false,
+    };
+  } else {
+    next.push({ paperId, questionId, wrongCount: 1, lastWrongAt: at });
+  }
+  return next;
+}
+
+/**
  * Applies the review-list rules for one completed session:
  * - practice and mock: every wrong answer is added to the list, or its count goes up;
  * - review: a correct answer clears the question, a wrong answer keeps it and raises the count.
  */
 function applyReviewChanges(current: ReviewItem[], input: AttemptInput): ReviewItem[] {
-  let next = current.map((item) => ({ ...item }));
-  const completedAt = input.completedAt;
-
+  let next = current;
   for (const answer of input.answers) {
     // Written Section C answers are self-marked and are not part of the review list.
     if (answer.isWritten) continue;
-    const index = next.findIndex(
-      (item) => item.paperId === input.paperId && item.questionId === answer.questionId,
+    next = applySingleAnswer(
+      next,
+      input.paperId,
+      answer.questionId,
+      answer.isCorrect,
+      Boolean(answer.guessed),
+      input.mode,
+      input.completedAt,
     );
-
-    if (answer.isCorrect) {
-      if (input.mode === 'review' && index >= 0) {
-        next = next.filter((_, i) => i !== index);
-      }
-      continue;
-    }
-
-    if (index >= 0) {
-      next[index] = {
-        ...next[index],
-        wrongCount: next[index].wrongCount + 1,
-        lastWrongAt: completedAt,
-      };
-    } else {
-      next.push({
-        paperId: input.paperId,
-        questionId: answer.questionId,
-        wrongCount: 1,
-        lastWrongAt: completedAt,
-      });
-    }
   }
-
   return next;
 }
 
@@ -194,6 +250,7 @@ interface AnswerRow {
   awarded_marks?: number | null;
   max_marks?: number | null;
   is_written?: boolean | null;
+  guessed?: boolean | null;
 }
 
 interface QueueRow {
@@ -201,6 +258,17 @@ interface QueueRow {
   question_id: string;
   wrong_count: number;
   last_wrong_at: string;
+  guessed?: boolean | null;
+}
+
+interface ProgressRow {
+  paper_id: string;
+  question_id: string;
+  topic_id: string | null;
+  selected_answer: string | null;
+  is_correct: boolean;
+  guessed?: boolean | null;
+  answered_at: string;
 }
 
 interface ProfileRow {
@@ -221,17 +289,26 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
   const [banReason, setBanReason] = useState<string | null>(null);
   const [attempts, setAttempts] = useState<Attempt[]>([]);
   const [reviewQueue, setReviewQueue] = useState<ReviewItem[]>([]);
+  const [questionProgress, setQuestionProgress] = useState<QuestionProgressEntry[]>([]);
 
   const attemptsRef = useRef<Attempt[]>([]);
   const reviewQueueRef = useRef<ReviewItem[]>([]);
+  const progressRef = useRef<QuestionProgressEntry[]>([]);
   const mountedRef = useRef(false);
   const loadedUserIdRef = useRef<string | null | undefined>(undefined);
 
-  const commitLocal = useCallback((state: LocalState) => {
+  const commitLocal = useCallback((changes: Partial<LocalState>) => {
+    const state: LocalState = {
+      attempts: changes.attempts ?? attemptsRef.current,
+      reviewQueue: changes.reviewQueue ?? reviewQueueRef.current,
+      questionProgress: changes.questionProgress ?? progressRef.current,
+    };
     attemptsRef.current = state.attempts;
     reviewQueueRef.current = state.reviewQueue;
+    progressRef.current = state.questionProgress;
     setAttempts(state.attempts);
     setReviewQueue(state.reviewQueue);
+    setQuestionProgress(state.questionProgress);
     writeLocalState(state);
   }, []);
 
@@ -240,7 +317,7 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
     if (!supabase) return;
 
     setSyncError(null);
-    const [attemptsResult, answersResult, queueResult] = await Promise.all([
+    const [attemptsResult, answersResult, queueInitial] = await Promise.all([
       supabase
         .from('attempts')
         .select('id, paper_id, mode, topic_id, started_at, completed_at, score, total, duration_seconds')
@@ -252,10 +329,27 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
         .eq('user_id', nextUser.id),
       supabase
         .from('review_queue')
-        .select('paper_id, question_id, wrong_count, last_wrong_at')
+        .select('paper_id, question_id, wrong_count, last_wrong_at, guessed')
         .eq('user_id', nextUser.id)
         .order('last_wrong_at', { ascending: false }),
     ]);
+    // Keep working if the optional "guessed" column has not been added yet.
+    let queueData = (queueInitial.data as QueueRow[] | null) ?? null;
+    let queueError = queueInitial.error;
+    if (queueError) {
+      const retry = await supabase
+        .from('review_queue')
+        .select('paper_id, question_id, wrong_count, last_wrong_at')
+        .eq('user_id', nextUser.id)
+        .order('last_wrong_at', { ascending: false });
+      queueData = (retry.data as QueueRow[] | null) ?? null;
+      queueError = retry.error;
+    }
+    // Live per-question progress is optional: ignore the error if the table does not exist yet.
+    const progressResult = await supabase
+      .from('question_progress')
+      .select('paper_id, question_id, topic_id, selected_answer, is_correct, guessed, answered_at')
+      .eq('user_id', nextUser.id);
 
     // Ask for the admin columns first. Fall back to the basic profile if the schema has not been re-run yet.
     const fullProfile = await supabase
@@ -278,13 +372,15 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
     if (!mountedRef.current) return;
 
     const firstError =
-      attemptsResult.error ?? answersResult.error ?? queueResult.error ?? profileError;
+      attemptsResult.error ?? answersResult.error ?? queueError ?? profileError;
 
     if (firstError) {
       attemptsRef.current = [];
       reviewQueueRef.current = [];
+      progressRef.current = [];
       setAttempts([]);
       setReviewQueue([]);
+      setQuestionProgress([]);
       setSyncError(friendlyError(firstError));
       setDisplayName(profileData?.display_name || nameFromUser(nextUser));
       setIsAdmin(false);
@@ -303,6 +399,7 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
         ...(row.awarded_marks != null ? { awardedMarks: row.awarded_marks } : {}),
         ...(row.max_marks != null ? { maxMarks: row.max_marks } : {}),
         ...(row.is_written ? { isWritten: true } : {}),
+        ...(row.guessed ? { guessed: true } : {}),
       });
       answersByAttempt.set(row.attempt_id, list);
     }
@@ -320,17 +417,32 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
       answers: answersByAttempt.get(row.id) ?? [],
     }));
 
-    const loadedQueue: ReviewItem[] = ((queueResult.data ?? []) as QueueRow[]).map((row) => ({
+    const loadedQueue: ReviewItem[] = (queueData ?? []).map((row) => ({
       paperId: row.paper_id,
       questionId: row.question_id,
       wrongCount: row.wrong_count,
       lastWrongAt: row.last_wrong_at,
+      ...(row.guessed ? { guessed: true } : {}),
     }));
+
+    const loadedProgress: QuestionProgressEntry[] = progressResult.error
+      ? []
+      : ((progressResult.data ?? []) as ProgressRow[]).map((row) => ({
+          paperId: row.paper_id,
+          questionId: row.question_id,
+          topicId: row.topic_id,
+          selectedAnswer: row.selected_answer,
+          isCorrect: row.is_correct,
+          ...(row.guessed ? { guessed: true } : {}),
+          answeredAt: row.answered_at,
+        }));
 
     attemptsRef.current = loadedAttempts;
     reviewQueueRef.current = loadedQueue;
+    progressRef.current = loadedProgress;
     setAttempts(loadedAttempts);
     setReviewQueue(loadedQueue);
+    setQuestionProgress(loadedProgress);
     const profileName = profileData?.display_name?.trim();
     setDisplayName(profileName || nameFromUser(nextUser));
     setIsAdmin(profileData?.role === 'admin');
@@ -422,8 +534,10 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
       const supabase = getSupabaseClient();
 
       if (dataSource === 'cloud' && user && supabase) {
-        const nextQueue = applyReviewChanges(reviewQueueRef.current, input);
         const previousQueue = reviewQueueRef.current;
+        const nextQueue = input.skipReviewUpdate
+          ? previousQueue
+          : applyReviewChanges(previousQueue, input);
 
         const { data: inserted, error: insertError } = await supabase
           .from('attempts')
@@ -458,18 +572,20 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
             is_correct: answer.isCorrect,
           }));
           const hasWritten = input.answers.some((answer) => answer.isWritten);
+          const hasGuessed = input.answers.some((answer) => answer.guessed);
           let answersError = null;
-          if (hasWritten) {
+          if (hasWritten || hasGuessed) {
             const full = await supabase.from('attempt_answers').insert(
               input.answers.map((answer, index) => ({
                 ...baseRows[index],
                 awarded_marks: answer.awardedMarks ?? null,
                 max_marks: answer.maxMarks ?? null,
                 is_written: Boolean(answer.isWritten),
+                guessed: Boolean(answer.guessed),
               })),
             );
             answersError = full.error;
-            // Keep working if the optional written-mark columns have not been added yet.
+            // Keep working if the optional columns have not been added yet.
             if (answersError) {
               const retry = await supabase.from('attempt_answers').insert(baseRows);
               answersError = retry.error;
@@ -499,7 +615,7 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
                 .eq('paper_id', input.paperId)
                 .eq('question_id', answer.questionId);
               if (error) throw error;
-            } else if (after && (!before || before.wrongCount !== after.wrongCount)) {
+            } else if (after && (!before || before.wrongCount !== after.wrongCount || Boolean(before.guessed) !== Boolean(after.guessed))) {
               const { error } = await supabase.from('review_queue').upsert(
                 {
                   user_id: user.id,
@@ -507,10 +623,11 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
                   question_id: after.questionId,
                   wrong_count: after.wrongCount,
                   last_wrong_at: after.lastWrongAt,
+                  guessed: Boolean(after.guessed),
                 },
                 { onConflict: 'user_id,paper_id,question_id' },
               );
-              if (error) throw error;
+              if (error && !/guessed/i.test(error.message)) throw error;
             }
           }
 
@@ -532,10 +649,113 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
       }
 
       const attempt: Attempt = { id: makeId(), ...input };
-      const nextQueue = applyReviewChanges(reviewQueueRef.current, input);
+      const nextQueue = input.skipReviewUpdate
+        ? reviewQueueRef.current
+        : applyReviewChanges(reviewQueueRef.current, input);
       const nextAttempts = [attempt, ...attemptsRef.current];
       commitLocal({ attempts: nextAttempts, reviewQueue: nextQueue });
       return attempt;
+    },
+    [commitLocal, dataSource, user],
+  );
+
+  /**
+   * Saves one answer straight away (progress and review list), even if the
+   * learner leaves the session before the last question.
+   */
+  const recordAnswer = useCallback(
+    async (input: RecordAnswerInput): Promise<void> => {
+      const answeredAt = new Date().toISOString();
+      const entry: QuestionProgressEntry = {
+        paperId: input.paperId,
+        questionId: input.questionId,
+        topicId: input.topicId,
+        selectedAnswer: input.selectedAnswer,
+        isCorrect: input.isCorrect,
+        ...(input.guessed ? { guessed: true } : {}),
+        answeredAt,
+      };
+      const nextProgress = [
+        ...progressRef.current.filter(
+          (item) => !(item.paperId === input.paperId && item.questionId === input.questionId),
+        ),
+        entry,
+      ];
+      const previousQueue = reviewQueueRef.current;
+      const nextQueue = applySingleAnswer(
+        previousQueue,
+        input.paperId,
+        input.questionId,
+        input.isCorrect,
+        Boolean(input.guessed),
+        input.mode,
+        answeredAt,
+      );
+
+      const supabase = getSupabaseClient();
+      if (dataSource === 'cloud' && user && supabase) {
+        progressRef.current = nextProgress;
+        reviewQueueRef.current = nextQueue;
+        setQuestionProgress(nextProgress);
+        setReviewQueue(nextQueue);
+        try {
+          const progressSave = await supabase.from('question_progress').upsert(
+            {
+              user_id: user.id,
+              paper_id: input.paperId,
+              question_id: input.questionId,
+              topic_id: input.topicId,
+              selected_answer: input.selectedAnswer,
+              is_correct: input.isCorrect,
+              guessed: Boolean(input.guessed),
+              answered_at: answeredAt,
+            },
+            { onConflict: 'user_id,paper_id,question_id' },
+          );
+          if (progressSave.error && !/guessed/i.test(progressSave.error.message)) {
+            throw progressSave.error;
+          }
+
+          const key = queueKey(input.paperId, input.questionId);
+          const before = previousQueue.find(
+            (item) => queueKey(item.paperId, item.questionId) === key,
+          );
+          const after = nextQueue.find((item) => queueKey(item.paperId, item.questionId) === key);
+          if (!after && before) {
+            const { error } = await supabase
+              .from('review_queue')
+              .delete()
+              .eq('user_id', user.id)
+              .eq('paper_id', input.paperId)
+              .eq('question_id', input.questionId);
+            if (error) throw error;
+          } else if (
+            after &&
+            (!before ||
+              before.wrongCount !== after.wrongCount ||
+              Boolean(before.guessed) !== Boolean(after.guessed))
+          ) {
+            const { error } = await supabase.from('review_queue').upsert(
+              {
+                user_id: user.id,
+                paper_id: after.paperId,
+                question_id: after.questionId,
+                wrong_count: after.wrongCount,
+                last_wrong_at: after.lastWrongAt,
+                guessed: Boolean(after.guessed),
+              },
+              { onConflict: 'user_id,paper_id,question_id' },
+            );
+            if (error && !/guessed/i.test(error.message)) throw error;
+          }
+          setSyncError(null);
+        } catch (error) {
+          setSyncError(friendlyError(error));
+        }
+        return;
+      }
+
+      commitLocal({ reviewQueue: nextQueue, questionProgress: nextProgress });
     },
     [commitLocal, dataSource, user],
   );
@@ -625,7 +845,9 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
       banReason,
       attempts,
       reviewQueue,
+      questionProgress,
       saveAttempt,
+      recordAnswer,
       removeReviewItem,
       updateDisplayName,
       refresh,
@@ -642,7 +864,9 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
       banReason,
       attempts,
       reviewQueue,
+      questionProgress,
       saveAttempt,
+      recordAnswer,
       removeReviewItem,
       updateDisplayName,
       refresh,
