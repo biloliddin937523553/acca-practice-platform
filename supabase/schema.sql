@@ -392,6 +392,48 @@ begin
 end;
 $$;
 
+-- Admin action: list every registered account with its last activity time.
+-- Only admins can call this. Passwords are never part of this result.
+create or replace function public.admin_list_accounts()
+returns table (
+  id uuid,
+  display_name text,
+  email text,
+  role text,
+  banned boolean,
+  ban_reason text,
+  created_at timestamptz,
+  last_activity_at timestamptz
+)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if auth.uid() is null or not public.is_admin() then
+    raise exception 'Only an admin can list accounts.';
+  end if;
+
+  return query
+    select
+      p.id,
+      p.display_name,
+      p.email,
+      p.role,
+      p.banned,
+      p.ban_reason,
+      p.created_at,
+      greatest(
+        p.updated_at,
+        (select max(a.completed_at) from public.attempts a where a.user_id = p.id),
+        (select max(m.created_at) from public.messages m where m.user_id = p.id)
+      ) as last_activity_at
+    from public.profiles p
+    order by p.created_at desc;
+end;
+$$;
+
 -- ---------------------------------------------------------------------------
 -- Row Level Security
 -- ---------------------------------------------------------------------------
@@ -645,6 +687,7 @@ revoke all on function public.create_class(text) from public, anon, authenticate
 revoke all on function public.join_class(text) from public, anon, authenticated;
 revoke all on function public.leave_class(uuid) from public, anon, authenticated;
 revoke all on function public.admin_set_ban(uuid, boolean, text) from public, anon, authenticated;
+revoke all on function public.admin_list_accounts() from public, anon, authenticated;
 
 grant execute on function public.is_admin() to authenticated;
 grant execute on function public.is_banned() to authenticated;
@@ -654,3 +697,4 @@ grant execute on function public.create_class(text) to authenticated;
 grant execute on function public.join_class(text) to authenticated;
 grant execute on function public.leave_class(uuid) to authenticated;
 grant execute on function public.admin_set_ban(uuid, boolean, text) to authenticated;
+grant execute on function public.admin_list_accounts() to authenticated;
