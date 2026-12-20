@@ -259,10 +259,59 @@ export function useAdminConsole() {
           .select('id, display_name, email, role, banned, ban_reason, created_at')
           .order('display_name', { ascending: true });
         if (fallbackError) throw fallbackError;
-        loadedAccounts = ((fallbackData ?? []) as ProfileRow[]).map(mapAccount);
+
+        // The insights RPC is missing on older schemas. Compute the same
+        // activity/progress statistics directly from attempts (admins can read
+        // all attempts) so every account still shows attempt count, average
+        // score and last attempt instead of leaving them blank.
+        const { data: attemptRows, error: attemptsError } = await supabase
+          .from('attempts')
+          .select('user_id, score, total, completed_at');
+
+        const statsByUser = new Map<
+          string,
+          { count: number; scoreSum: number; totalSum: number; last: string | null }
+        >();
+        if (!attemptsError) {
+          for (const row of (attemptRows ?? []) as Array<{
+            user_id: string;
+            score: number | null;
+            total: number | null;
+            completed_at: string | null;
+          }>) {
+            const entry = statsByUser.get(row.user_id) ?? {
+              count: 0,
+              scoreSum: 0,
+              totalSum: 0,
+              last: null,
+            };
+            entry.count += 1;
+            entry.scoreSum += Number(row.score ?? 0);
+            entry.totalSum += Number(row.total ?? 0);
+            if (row.completed_at && (!entry.last || row.completed_at > entry.last)) {
+              entry.last = row.completed_at;
+            }
+            statsByUser.set(row.user_id, entry);
+          }
+        }
+
+        loadedAccounts = ((fallbackData ?? []) as ProfileRow[]).map((profile) => {
+          const entry = statsByUser.get(profile.id);
+          if (!entry) return mapAccount(profile);
+          return mapAccount({
+            ...profile,
+            attempt_count: entry.count,
+            avg_score_pct:
+              entry.totalSum > 0 ? Math.round((100 * entry.scoreSum) / entry.totalSum) : null,
+            last_attempt_at: entry.last,
+            last_activity_at: entry.last ?? profile.created_at ?? null,
+          });
+        });
+
         if (
           caught instanceof Error &&
-          /function .* does not exist|could not find the function/i.test(caught.message)
+          /function .* does not exist|could not find the function/i.test(caught.message) &&
+          attemptsError
         ) {
           setLoadError(
             'Run supabase/schema.sql in your Supabase project to enable account insights and audit logging.',

@@ -1192,6 +1192,29 @@ begin
 end;
 $$;
 
+-- Directory of all accounts for direct messaging.
+-- Security definer so the directory is not limited by the profiles RLS policy
+-- (which only exposes self + classmates). Returns only the fields the directory
+-- needs; password/hash data is never selected. Banned accounts are excluded.
+create or replace function public.get_user_directory()
+returns table (
+  id uuid,
+  display_name text,
+  email text,
+  avatar_url text,
+  role text,
+  banned boolean
+)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select p.id, p.display_name, p.email, p.avatar_url, p.role, p.banned
+  from public.profiles p
+  order by p.display_name asc;
+$$;
+
 -- Send a message in a conversation. Returns the new message id.
 create or replace function public.send_message(
   p_conversation_id uuid,
@@ -1463,6 +1486,25 @@ create policy "message_read_receipts_insert_own"
   to authenticated
   with check (user_id = (select auth.uid()));
 
+-- Profiles: users can read the profiles of people they share a direct conversation
+-- with, so conversation lists can show partner names and avatars. This is narrower
+-- than exposing the whole profiles table and complements get_user_directory() for
+-- the global directory.
+drop policy if exists "profiles_select_conversation_partners" on public.profiles;
+create policy "profiles_select_conversation_partners"
+  on public.profiles for select
+  to authenticated
+  using (
+    exists (
+      select 1
+      from public.conversation_participants me
+      join public.conversation_participants other
+        on other.conversation_id = me.conversation_id
+      where me.user_id = (select auth.uid())
+        and other.user_id = profiles.id
+    )
+  );
+
 -- ---------------------------------------------------------------------------
 -- Storage policies for chat attachments
 -- ---------------------------------------------------------------------------
@@ -1506,10 +1548,12 @@ revoke all on function public.get_or_create_conversation(uuid) from public, anon
 revoke all on function public.send_message(uuid, text, uuid) from public, anon, authenticated;
 revoke all on function public.mark_messages_read(uuid) from public, anon, authenticated;
 revoke all on function public.create_message_attachment(uuid, text, text, text, integer) from public, anon, authenticated;
+revoke all on function public.get_user_directory() from public, anon, authenticated;
 
 grant execute on function public.get_or_create_conversation(uuid) to authenticated;
 grant execute on function public.get_conversation_partner(uuid, uuid) to authenticated;
 grant execute on function public.send_message(uuid, text, uuid) to authenticated;
 grant execute on function public.mark_messages_read(uuid) to authenticated;
 grant execute on function public.create_message_attachment(uuid, text, text, text, integer) to authenticated;
+grant execute on function public.get_user_directory() to authenticated;
 

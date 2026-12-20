@@ -15,28 +15,46 @@ function requireSupabase() {
   return client;
 }
 
+/** Maps profile rows to directory entries, dropping the current user and banned accounts. */
+function mapDirectoryRows(
+  rows: Array<Record<string, unknown>>,
+  currentUserId: string,
+): ChatUser[] {
+  return rows
+    .filter((p) => p.id !== currentUserId && p.banned !== true)
+    .map((p) => ({
+      id: String(p.id),
+      displayName:
+        (p.display_name as string | null)?.trim() ||
+        (p.email as string | null)?.split('@')[0] ||
+        'Student',
+      email: (p.email as string | null) ?? null,
+      avatarUrl: (p.avatar_url as string | null) ?? null,
+      role: (p.role as string | null) ?? null,
+      isBanned: p.banned === true,
+    }));
+}
+
 /** Fetches all users for the directory (excluding the current user and banned users). */
 export async function getUserDirectory(currentUserId: string): Promise<ChatUser[]> {
   const client = requireSupabase();
-  const { data: profiles, error } = await client
+
+  // Preferred: a security-definer RPC that is not limited by the profiles RLS
+  // policy (which only exposes self + classmates). This is what makes the
+  // directory and search work for users who are not in the same class group.
+  const { data, error } = await client.rpc('get_user_directory');
+  if (!error && Array.isArray(data)) {
+    return mapDirectoryRows(data as Array<Record<string, unknown>>, currentUserId);
+  }
+
+  // Fallback for projects that predate the RPC: read profiles directly.
+  const { data: profiles, error: selectError } = await client
     .from('profiles')
     .select('id, display_name, email, avatar_url, role, banned, created_at')
     .order('display_name', { ascending: true });
 
-  if (error) throw error;
-
-  const users: ChatUser[] = ((profiles ?? []) as ProfileRow[])
-    .filter((p) => p.id !== currentUserId && p.banned !== true)
-    .map((p) => ({
-      id: p.id,
-      displayName: p.display_name?.trim() || p.email?.split('@')[0] || 'Student',
-      email: p.email ?? null,
-      avatarUrl: p.avatar_url ?? null,
-      role: p.role ?? null,
-      isBanned: p.banned ?? false,
-    }));
-
-  return users;
+  if (selectError) throw selectError;
+  return mapDirectoryRows((profiles ?? []) as Array<Record<string, unknown>>, currentUserId);
 }
 
 /** Gets or creates a direct conversation with another user. Returns the conversation id. */
