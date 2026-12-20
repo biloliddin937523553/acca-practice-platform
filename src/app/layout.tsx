@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import './globals.css';
 import { AppShell } from '@/components/AppShell';
 import { ProgressProvider } from '@/components/ProgressProvider';
+import { StudyDataProvider } from '@/components/StudyDataProvider';
 
 export const metadata: Metadata = {
   title: 'Reconcile · ACCA FR and TX-UK practice',
@@ -21,7 +22,9 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html lang="en">
       <body>
         <ProgressProvider>
-          <AppShell>{children}</AppShell>
+          <StudyDataProvider>
+            <AppShell>{children}</AppShell>
+          </StudyDataProvider>
         </ProgressProvider>
       </body>
     </html>

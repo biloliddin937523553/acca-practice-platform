@@ -1,4 +1,6 @@
-export type StudyPaperId = 'fr' | 'tx';
+import type { StudyPaperId } from '@/data/study/types';
+
+export type { StudyPaperId };
 
 export const STUDY_BUCKET = 'study-books';
 export const STUDY_MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
