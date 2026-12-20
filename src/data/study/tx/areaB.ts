@@ -30,26 +30,25 @@ export const txAreaB: StudyChapter[] = [
               },
             ],
           },
-        ],
-      },
-      {
-        id: 'B1.1.2',
-        title: 'UK ties',
-        blocks: [
-          {
-            kind: 'p',
-            text: 'The UK ties are family, accommodation, work, 90-day and country ties. A tie counts only for the part of the test where it is relevant.',
-          },
-          {
-            kind: 'list',
-            items: [
-              'Family tie: a spouse, civil partner or minor child is resident in the UK.',
-              'Accommodation tie: the individual has a place to live in the UK for at least 91 days in the year and spends at least one night there. A tie does not count if the accommodation is with a close relative and the individual spends fewer than 16 nights there.',
-              'Work tie: the individual works in the UK for at least 40 days in the tax year, with more than three hours of work on each day.',
-              '90-day tie: the individual spent more than 90 days in the UK in either or both of the previous two tax years.',
-              'Country tie: the individual spends more days in the UK than in any other single country (relevant only when previously resident and present for 46 to 90 days).',
-            ],
-          },
+        {
+          id: 'B1.1.2',
+          title: 'UK ties',
+          blocks: [
+            {
+              kind: 'p',
+              text: 'The UK ties are family, accommodation, work, 90-day and country ties. A tie counts only for the part of the test where it is relevant.',
+            },
+            {
+              kind: 'list',
+              items: [
+                'Family tie: a spouse, civil partner or minor child is resident in the UK.',
+                'Accommodation tie: the individual has a place to live in the UK for at least 91 days in the year and spends at least one night there. A tie does not count if the accommodation is with a close relative and the individual spends fewer than 16 nights there.',
+                'Work tie: the individual works in the UK for at least 40 days in the tax year, with more than three hours of work on each day.',
+                '90-day tie: the individual spent more than 90 days in the UK in either or both of the previous two tax years.',
+                'Country tie: the individual spends more days in the UK than in any other single country (relevant only when previously resident and present for 46 to 90 days).',
+              ],
+            },
+          ],
         },
         ],
       },
@@ -205,7 +204,7 @@ export const txAreaB: StudyChapter[] = [
                 'When the employer pays Class 1A NIC on a benefit, it does not change the amount taxable on the employee.',
               ],
             },
-          },
+          ],
         },
         ],
       },
