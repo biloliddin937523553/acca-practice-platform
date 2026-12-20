@@ -36,10 +36,10 @@ export const financialStatementsQuestions: Question[] = [
     standard: 'IAS 33',
     prompt: 'Which statement about a rights issue in the calculation of basic EPS under IAS 33 is correct?',
     options: [
-      'New shares from a rights issue are included only from the date the cash is received, with no adjustment to earlier shares.',
-      'The weighted average number of shares includes a bonus element, adjusted using the theoretical ex-rights price, because the rights issue is offered at less than fair value.',
-      'A rights issue is ignored in the year of issue and comparative EPS is not restated.',
-      'Rights issue shares are treated in the same way as a bonus issue for all periods presented.',
+      'New shares from a rights issue are included only from the date the cash is received, with no restatement of earlier periods.',
+      'The weighted average number of shares includes a bonus element, adjusted using the theoretical ex-rights price, because the rights issue is priced below fair value.',
+      'A rights issue is ignored in the year of issue and the comparative EPS figure for the prior year is not restated.',
+      'Rights issue shares are treated in the same way as a bonus issue, with no cash proceeds included in the calculation.',
     ],
     correctOption: 1,
     explanation:
@@ -82,10 +82,10 @@ export const financialStatementsQuestions: Question[] = [
     standard: 'IFRS 5',
     prompt: 'Which of the following best describes a discontinued operation under IFRS 5?',
     options: [
-      'Any division that makes a loss in the current year.',
-      'A component that has been disposed of, or is classified as held for sale, and represents a separate major line of business or geographical area of operations, or is a subsidiary acquired exclusively with a view to resale.',
-      'A group of assets that management plans to sell within five years.',
-      'Any disposal of an individual machine that is no longer used in production.',
+      'Any division, branch or product line that makes a loss in the current year and is expected to return to profit in a later period.',
+      'A component that has been disposed of or is held for sale, and that is a separate major line of business or geographical area, or a subsidiary bought only for resale.',
+      'A group of assets that management plans to sell within five years and that is being actively marketed to potential buyers.',
+      'Any disposal of an individual machine or item of equipment that is no longer used in the production process or has been scrapped.',
     ],
     correctOption: 1,
     explanation:
