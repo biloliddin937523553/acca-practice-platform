@@ -862,17 +862,20 @@ create policy "attempt_answers_insert_own"
   );
 
 -- Review list: private to the owner; banned users keep reading but cannot add or change entries.
-drop policy if exists "review_queue_own" on public.review_queue;
+drop policy if exists "review_queue_select_own" on public.review_queue;
 create policy "review_queue_select_own" on public.review_queue
   for select to authenticated
   using ((select auth.uid()) = user_id);
+drop policy if exists "review_queue_insert_own" on public.review_queue;
 create policy "review_queue_insert_own" on public.review_queue
   for insert to authenticated
   with check ((select auth.uid()) = user_id and not public.is_banned());
+drop policy if exists "review_queue_update_own" on public.review_queue;
 create policy "review_queue_update_own" on public.review_queue
   for update to authenticated
   using ((select auth.uid()) = user_id and not public.is_banned())
   with check ((select auth.uid()) = user_id and not public.is_banned());
+drop policy if exists "review_queue_delete_own" on public.review_queue;
 create policy "review_queue_delete_own" on public.review_queue
   for delete to authenticated
   using ((select auth.uid()) = user_id and not public.is_banned());
@@ -916,62 +919,74 @@ create policy "study_books_admin_all"
   with check (public.is_admin());
 
 -- Study Hub data: private to the owner. Each signed-in user can read and change only their own rows. Banned users keep reading but cannot add or change entries.
-drop policy if exists "study_progress_own" on public.study_progress;
+drop policy if exists "study_progress_select_own" on public.study_progress;
 create policy "study_progress_select_own" on public.study_progress
   for select to authenticated
   using ((select auth.uid()) = user_id);
+drop policy if exists "study_progress_insert_own" on public.study_progress;
 create policy "study_progress_insert_own" on public.study_progress
   for insert to authenticated
   with check ((select auth.uid()) = user_id and not public.is_banned());
+drop policy if exists "study_progress_update_own" on public.study_progress;
 create policy "study_progress_update_own" on public.study_progress
   for update to authenticated
   using ((select auth.uid()) = user_id and not public.is_banned())
   with check ((select auth.uid()) = user_id and not public.is_banned());
+drop policy if exists "study_progress_delete_own" on public.study_progress;
 create policy "study_progress_delete_own" on public.study_progress
   for delete to authenticated
   using ((select auth.uid()) = user_id and not public.is_banned());
 
-drop policy if exists "study_notes_own" on public.study_notes;
+drop policy if exists "study_notes_select_own" on public.study_notes;
 create policy "study_notes_select_own" on public.study_notes
   for select to authenticated
   using ((select auth.uid()) = user_id);
+drop policy if exists "study_notes_insert_own" on public.study_notes;
 create policy "study_notes_insert_own" on public.study_notes
   for insert to authenticated
   with check ((select auth.uid()) = user_id and not public.is_banned());
+drop policy if exists "study_notes_update_own" on public.study_notes;
 create policy "study_notes_update_own" on public.study_notes
   for update to authenticated
   using ((select auth.uid()) = user_id and not public.is_banned())
   with check ((select auth.uid()) = user_id and not public.is_banned());
+drop policy if exists "study_notes_delete_own" on public.study_notes;
 create policy "study_notes_delete_own" on public.study_notes
   for delete to authenticated
   using ((select auth.uid()) = user_id and not public.is_banned());
 
-drop policy if exists "study_bookmarks_own" on public.study_bookmarks;
+drop policy if exists "study_bookmarks_select_own" on public.study_bookmarks;
 create policy "study_bookmarks_select_own" on public.study_bookmarks
   for select to authenticated
   using ((select auth.uid()) = user_id);
+drop policy if exists "study_bookmarks_insert_own" on public.study_bookmarks;
 create policy "study_bookmarks_insert_own" on public.study_bookmarks
   for insert to authenticated
   with check ((select auth.uid()) = user_id and not public.is_banned());
+drop policy if exists "study_bookmarks_update_own" on public.study_bookmarks;
 create policy "study_bookmarks_update_own" on public.study_bookmarks
   for update to authenticated
   using ((select auth.uid()) = user_id and not public.is_banned())
   with check ((select auth.uid()) = user_id and not public.is_banned());
+drop policy if exists "study_bookmarks_delete_own" on public.study_bookmarks;
 create policy "study_bookmarks_delete_own" on public.study_bookmarks
   for delete to authenticated
   using ((select auth.uid()) = user_id and not public.is_banned());
 
-drop policy if exists "study_highlights_own" on public.study_highlights;
+drop policy if exists "study_highlights_select_own" on public.study_highlights;
 create policy "study_highlights_select_own" on public.study_highlights
   for select to authenticated
   using ((select auth.uid()) = user_id);
+drop policy if exists "study_highlights_insert_own" on public.study_highlights;
 create policy "study_highlights_insert_own" on public.study_highlights
   for insert to authenticated
   with check ((select auth.uid()) = user_id and not public.is_banned());
+drop policy if exists "study_highlights_update_own" on public.study_highlights;
 create policy "study_highlights_update_own" on public.study_highlights
   for update to authenticated
   using ((select auth.uid()) = user_id and not public.is_banned())
   with check ((select auth.uid()) = user_id and not public.is_banned());
+drop policy if exists "study_highlights_delete_own" on public.study_highlights;
 create policy "study_highlights_delete_own" on public.study_highlights
   for delete to authenticated
   using ((select auth.uid()) = user_id and not public.is_banned());
