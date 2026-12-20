@@ -113,17 +113,28 @@ A browser that uses local mode cannot see progress saved in another browser. Thi
 - Class chat: inside each class group there is a chat room. Members can post plain-text messages and questions. Messages show the sender's name and the time, and the newest message is at the bottom. The room checks for new messages every few seconds.
 - Only signed-in members of a group can read or write that group's messages. The database enforces this with Row Level Security.
 
+### Study Hub (`/study`)
+
+- The **Study** link in the main navigation sits above **Practice**. The home page also has a Study Hub card above the Practice card.
+- Use the **FR / TX** paper tabs to switch papers, like on the Practice page.
+- **FR:** the chapter list follows the contents page of the Kaplan ACCA FR Study Text 2026-27. Each chapter card shows the chapter number, title and printed page range. Click a chapter to open the reader (`/study/fr/[chapter]`). The reader opens the PDF at the right page, with **Previous chapter**, **Next chapter** and **Back to chapter list** links.
+- **TX:** there is no TX study book yet. The TX tab shows a clear empty state. When signed in as an admin, the TX tab also shows the upload control.
+- **Private book pages:** only the admin account (`profiles.role = 'admin'`) can open the PDF. Other signed-in users can see the Study Hub and the chapter titles, with a note that the book pages are private to the admin. The app checks this on the page, and the database checks it again with Row Level Security and storage policies.
+- **Private storage:** the PDF is kept in the private Supabase Storage bucket `study-books`, not in the public GitHub repository or any public website folder. The admin uploads the PDF in the Admin area under **Study books** (or from the TX tab). The upload limit is 50 MB per file. The reader uses a short signed link (10 minutes) and shows a clear message if no book is uploaded yet.
+- The book is the owner's own copy and is not committed to the public repository. The chapter list in `src/data/study/frChapters.ts` stores only chapter titles and page numbers, with no book text. PDF page = printed page + 1.
+
 ### Admin area (`/admin`) (optional, needs Supabase and an admin account)
 
 - Only a signed-in admin sees the **Admin area** link in the sidebar (and a small shield icon in the mobile header).
 - A normal user who opens `/admin` directly sees a clear **Not allowed** message.
 - **All accounts:** the admin sees every registered account with its name, email, registration date, role, banned status and last activity. The list has a search box (name or email) and a sort menu (newest or oldest registration, name, last activity). Passwords cannot be viewed for security; Supabase stores them hashed.
 - **Send password reset:** each account row has a **Send password reset** button. It calls `supabase.auth.resetPasswordForEmail` and sends a link to the user's email. The link opens `/reset-password` in the app, where the user chooses a new password.
+- **Study books:** the admin can upload, replace or remove the private PDF for FR and TX. Each book is saved in the `study_books` table and the private `study-books` storage bucket at a stable path (`fr/study-text.pdf` or `tx/study-text.pdf`). The card shows the current file name and upload date. If an upload fails, the page shows a clear error.
 - **Class rules:** the admin can edit a short text. It is stored in the shared `class_rules` table and shown at the top of `/class` for everyone. In local mode the default rules text is shown.
 - **Manage groups:** the admin sees every class group, can rename or delete any group, and can remove a member from a group.
 - **Messages:** the admin sees every message with the sender's name and email, can filter by user, and can delete any message. Normal class chat still refreshes every 5 seconds.
 - **Ban users:** the admin can ban or unban an account with a reason. A banned user cannot post class messages or create or join groups. They see a short banned message on `/class` and in class chat. The admin sees the list of banned users and can unban them.
-- The database enforces all of this with Row Level Security and a security-definer function for banning. A normal user cannot delete other users' messages, change rules, ban anyone or post while banned, even by calling the API by hand.
+- The database enforces all of this with Row Level Security and a security-definer function for banning. A normal user cannot delete other users' messages, change rules, ban anyone, read or change study books, or post while banned, even by calling the API by hand.
 
 ---
 
