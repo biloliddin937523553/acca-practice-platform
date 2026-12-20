@@ -5,7 +5,6 @@ import { LoadingState } from '@/components/LoadingState';
 import { useProgress } from '@/components/ProgressProvider';
 import { UserDirectory } from '@/components/UserDirectory';
 import { ConversationsList } from '@/components/ConversationsList';
-import { PaperTabs } from '@/components/PaperTabs';
 
 export default function MessagesPage() {
   const router = useRouter();
@@ -15,7 +14,6 @@ export default function MessagesPage() {
   if (!supabaseEnabled || !user) {
     return (
       <div>
-        <PaperTabs currentPaperId="FR" basePath="/messages" />
         <div className="page-head">
           <div>
             <p className="eyebrow">Direct Messages</p>
@@ -40,8 +38,6 @@ export default function MessagesPage() {
 
   return (
     <div className="messages-layout">
-      <PaperTabs currentPaperId="FR" basePath="/messages" />
-
       <div className="page-head">
         <div>
           <p className="eyebrow">Direct Messages</p>

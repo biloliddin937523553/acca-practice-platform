@@ -1,8 +1,9 @@
 'use client';
 
 import Link from 'next/link';
+import Image from 'next/image';
 import { useCallback, useEffect, useState } from 'react';
-import { MessageCircle, UserCircle } from 'lucide-react';
+import { MessageCircle } from 'lucide-react';
 import { useProgress } from '@/components/ProgressProvider';
 import {
   getConversations,
@@ -101,6 +102,8 @@ export function ConversationsList({
           const lastMsg = conv.lastMessage;
           const isUnread = (conv.unreadCount ?? 0) > 0;
           const otherId = other?.userId ?? '';
+          const partnerName = conv.partnerName ?? `User ${otherId.slice(0, 8)}`;
+          const partnerAvatar = conv.partnerAvatarUrl;
 
           return (
             <li key={conv.id} className={`conversation-item ${isUnread ? 'unread' : ''}`}>
@@ -109,16 +112,20 @@ export function ConversationsList({
                 className="conversation-link"
               >
                 <div className="conversation-avatar">
-                  <UserCircle size={28} aria-hidden="true" />
+                  {partnerAvatar ? (
+                    <Image src={partnerAvatar} alt="" width={44} height={44} unoptimized />
+                  ) : (
+                    partnerName.charAt(0).toUpperCase()
+                  )}
                   {isUnread ? (
                     <span className="unread-badge" aria-hidden="true" />
                   ) : null}
                 </div>
                 <div className="conversation-body">
                   <div className="conversation-header">
-                  <span className="conversation-name">
-                    {conv.partnerName ?? `User ${otherId.slice(0, 8)}`}
-                  </span>
+                    <span className="conversation-name">
+                      {partnerName}
+                    </span>
                     <span className="conversation-time">
                       {lastMsg
                         ? new Date(lastMsg.createdAt).toLocaleTimeString([], {

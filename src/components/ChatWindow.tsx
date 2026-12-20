@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import Image from 'next/image';
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { memo, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowLeft, Check, Paperclip, Send, XCircle } from 'lucide-react';
 import { getSupabaseClient } from '@/lib/supabase/client';
 import { useProgress } from '@/components/ProgressProvider';
@@ -21,6 +21,70 @@ interface ChatWindowProps {
   partnerName: string;
 }
 
+interface MessageItemProps {
+  msg: DirectMessage;
+  partnerName: string;
+  me: string;
+  index: number;
+  dayBreak: boolean;
+  sameSender: boolean;
+}
+
+const MessageItem = memo(({ msg, partnerName, me, index, dayBreak, sameSender }: MessageItemProps) => {
+  const own = msg.senderId === me;
+  const isLast = index === 0; // first in reversed array = last chronologically
+
+  const formatTime = (iso: string): string => {
+    return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  };
+
+  return (
+    <div className={`chat-message ${own ? 'sent' : 'received'}`}>
+      {dayBreak && (
+        <div className="message-day">
+          {new Date(msg.createdAt).toLocaleDateString([], {
+            weekday: 'short',
+            month: 'short',
+            day: 'numeric',
+          })}
+        </div>
+      )}
+      {!sameSender && !own ? (
+        <span className="message-sender">{partnerName}</span>
+      ) : null}
+      <div className="message-bubble">
+        {msg.attachmentId ? (
+          <div className="message-attachment">
+            <Image src={getAttachmentPublicUrl(msg.attachmentId)} alt="Attachment" width={200} height={150} unoptimized />
+            <p className="attachment-filename">{msg.body || 'Attachment'}</p>
+          </div>
+        ) : (
+          <p className="message-text">{msg.body}</p>
+        )}
+        <div className="message-meta">
+          <span className="message-time">{formatTime(msg.createdAt)}</span>
+          {own ? (
+            <span className={`message-status ${isLast ? 'visible' : ''}`}>
+              <Check size={14} aria-hidden="true" />
+            </span>
+          ) : null}
+        </div>
+      </div>
+      {msg.attachmentId && own ? (
+        <button
+          type="button"
+          className="message-remove-attachment"
+          aria-label="Remove attachment"
+        >
+          <XCircle size={14} aria-hidden="true" />
+        </button>
+      ) : null}
+    </div>
+  );
+});
+
+MessageItem.displayName = 'MessageItem';
+
 export function ChatWindow({ conversationId, partnerName }: ChatWindowProps) {
   const { ready, supabaseEnabled, user, displayName } = useProgress();
   const [messages, setMessages] = useState<DirectMessage[]>([]);
@@ -33,18 +97,28 @@ export function ChatWindow({ conversationId, partnerName }: ChatWindowProps) {
   const [hasMoreMessages, setHasMoreMessages] = useState(true);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const listRef = useRef<HTMLDivElement | null>(null);
-  const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const atBottomRef = useRef(true);
+  const scrollRequestRef = useRef(false);
   const channelRef = useRef<ReturnType<NonNullable<ReturnType<typeof getSupabaseClient>>['channel']> | null>(null);
   const typingTimeoutRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
 
   const me = user?.id ?? '';
 
-  const scrollToBottom = () => {
+  const scrollToBottom = useCallback(() => {
     if (listRef.current) {
       listRef.current.scrollTop = listRef.current.scrollHeight;
     }
-  };
+  }, []);
+
+  const requestScrollToBottom = useCallback(() => {
+    if (!scrollRequestRef.current) {
+      scrollRequestRef.current = true;
+      requestAnimationFrame(() => {
+        scrollToBottom();
+        scrollRequestRef.current = false;
+      });
+    }
+  }, [scrollToBottom]);
 
   const handleTyping = () => {
     const channel = channelRef.current;
@@ -85,10 +159,6 @@ export function ChatWindow({ conversationId, partnerName }: ChatWindowProps) {
     }
   };
 
-  useEffect(() => {
-    if (atBottomRef.current) scrollToBottom();
-  }, [messages]);
-
   const loadMessages = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -97,13 +167,13 @@ export function ChatWindow({ conversationId, partnerName }: ChatWindowProps) {
       setMessages(list);
       setHasMoreMessages(hasMore);
       atBottomRef.current = true;
-      scrollToBottom();
+      requestScrollToBottom();
     } catch (caught) {
       setError(uiErrorMessage(caught));
     } finally {
       setLoading(false);
     }
-  }, [conversationId]);
+  }, [conversationId, requestScrollToBottom]);
 
   const loadOlderMessages = useCallback(async () => {
     if (loadingOlder || !hasMoreMessages || messages.length === 0) return;
@@ -112,9 +182,11 @@ export function ChatWindow({ conversationId, partnerName }: ChatWindowProps) {
     try {
       const oldest = messages[0];
       const { messages: older, hasMore } = await getMessages(conversationId, 100, oldest.createdAt);
-      setMessages((prev) => [...older, ...prev]);
-      setHasMoreMessages(hasMore);
-      atBottomRef.current = false;
+      if (older.length > 0) {
+        setMessages((prev) => [...older, ...prev]);
+        setHasMoreMessages(hasMore);
+        atBottomRef.current = false;
+      }
     } catch (caught) {
       setError(uiErrorMessage(caught));
     } finally {
@@ -146,7 +218,6 @@ export function ChatWindow({ conversationId, partnerName }: ChatWindowProps) {
             atBottomRef.current = true;
             return [...prev, newMsg];
           });
-          scrollToBottom();
         },
       )
       .on('broadcast', { event: 'typing' }, (payload: { payload: { userId: string; userName: string; conversationId: string } }) => {
@@ -177,6 +248,13 @@ export function ChatWindow({ conversationId, partnerName }: ChatWindowProps) {
       }
     };
   }, [ready, supabaseEnabled, user, conversationId, loadMessages]);
+
+  // Auto-scroll when at bottom and new messages arrive
+  useEffect(() => {
+    if (atBottomRef.current && messages.length > 0) {
+      requestScrollToBottom();
+    }
+  }, [messages.length, requestScrollToBottom]);
 
   if (!ready) return null;
   if (!supabaseEnabled || !user) {
@@ -247,23 +325,13 @@ export function ChatWindow({ conversationId, partnerName }: ChatWindowProps) {
     setAttachment(null);
   };
 
-  const formatTime = (iso: string): string => {
-    return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  };
-
-  const isSameSender = (index: number): boolean => {
-    if (index === 0) return false;
-    return messages[index].senderId === messages[index - 1].senderId;
-  };
-
-  const isFirstOfDay = (index: number): boolean => {
-    if (index === 0) return true;
-    const prev = new Date(messages[index - 1].createdAt).getDate();
-    const curr = new Date(messages[index].createdAt).getDate();
-    return prev !== curr;
-  };
-
-  const isMe = (msg: DirectMessage): boolean => msg.senderId === me;
+  // Precompute per-message display flags to keep MessageItem memoized and cheap.
+  const messageItems = messages.map((msg, index) => {
+    const prev = messages[index - 1];
+    const dayBreak = index === 0 || new Date(msg.createdAt).getDate() !== new Date(prev.createdAt).getDate();
+    const sameSender = index > 0 && msg.senderId === prev.senderId;
+    return { msg, index, dayBreak, sameSender };
+  });
 
   return (
     <div className="chat-window">
@@ -322,57 +390,21 @@ export function ChatWindow({ conversationId, partnerName }: ChatWindowProps) {
           </p>
         ) : (
           <>
-            {messages.map((msg, index) => {
-              const own = isMe(msg);
-              const dayBreak = isFirstOfDay(index);
-              const sameSender = isSameSender(index);
-
-              return (
-                <div key={msg.id} className={`chat-message ${own ? 'sent' : 'received'}`}>
-                  {dayBreak && (
-                    <div className="message-day">
-                      {new Date(msg.createdAt).toLocaleDateString([], {
-                        weekday: 'short',
-                        month: 'short',
-                        day: 'numeric',
-                      })}
-                    </div>
-                  )}
-                  {!sameSender && !own ? (
-                    <span className="message-sender">{partnerName}</span>
-                  ) : null}
-                  <div className="message-bubble">
-                    {msg.attachmentId ? (
-                      <div className="message-attachment">
-                        <Image src={getAttachmentPublicUrl(msg.attachmentId)} alt="Attachment" width={200} height={200} unoptimized />
-                        <p className="attachment-filename">{msg.body || 'Attachment'}</p>
-                      </div>
-                    ) : (
-                      <p className="message-text">{msg.body}</p>
-                    )}
-                    <div className="message-meta">
-                      <span className="message-time">{formatTime(msg.createdAt)}</span>
-                      {own ? (
-                        <span className={`message-status ${messages.length - 1 === index ? 'visible' : ''}`}>
-                          <Check size={14} aria-hidden="true" />
-                        </span>
-                      ) : null}
-                    </div>
-                  </div>
-                  {msg.attachmentId && own ? (
-                    <button
-                      type="button"
-                      className="message-remove-attachment"
-                      onClick={removeAttachment}
-                      aria-label="Remove attachment"
-                    >
-                      <XCircle size={14} aria-hidden="true" />
-                    </button>
-                  ) : null}
-                </div>
-              );
-            })}
-            <div ref={messagesEndRef} />
+            {messageItems
+              .slice()
+              .reverse()
+              .map(({ msg, index, dayBreak, sameSender }) => (
+                <MessageItem
+                  key={msg.id}
+                  msg={msg}
+                  partnerName={partnerName}
+                  me={me}
+                  index={index}
+                  dayBreak={dayBreak}
+                  sameSender={sameSender}
+                />
+              ))}
+            <div style={{ height: 1 }} />
           </>
         )}
       </div>
@@ -381,7 +413,7 @@ export function ChatWindow({ conversationId, partnerName }: ChatWindowProps) {
         <div className="compose-inner">
           {attachment ? (
             <div className="compose-attachment-preview">
-              <Image src={attachment.preview} alt="Attachment preview" width={200} height={200} unoptimized />
+              <Image src={attachment.preview} alt="Attachment preview" width={48} height={48} unoptimized />
               <span className="attachment-file-name">{attachment.file.name}</span>
               <button type="button" className="compose-attachment-remove" onClick={removeAttachment}>
                 <XCircle size={16} aria-hidden="true" />
