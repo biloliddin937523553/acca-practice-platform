@@ -5434,3 +5434,380 @@ code {
 .chat-room, .chat-head, .chat-list {
   display: none !important;
 }
+
+/* ==========================================================================
+   Messaging – Telegram-style enhancements (reply, edit, delete, ticks,
+   attachments, drag/drop, lightbox, jump-to-latest)
+   ========================================================================== */
+
+/* Vertical stack for the conversation list (newest at the bottom). */
+.chat-messages {
+  flex-direction: column;
+  justify-content: flex-start;
+}
+
+/* Message column: align bubbles to the correct side and shrink-to-content. */
+.chat-message {
+  align-items: flex-start;
+}
+.chat-message.received {
+  align-items: flex-start;
+}
+.chat-message.sent,
+.chat-message.read {
+  align-self: flex-end;
+  align-items: flex-end;
+}
+.message-bubble {
+  max-width: 100%;
+}
+
+/* Read ticks (blue double) vs sent (grey single). */
+.message-status {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+.message-status.sent {
+  color: var(--muted-light);
+}
+.message-status.read {
+  color: var(--primary);
+}
+
+/* Reply/quote preview inside a bubble. */
+.message-quote {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px 10px;
+  margin-bottom: 4px;
+  border-radius: 8px;
+  background: var(--primary-quieter, rgba(0, 0, 0, 0.06));
+  border-left: 3px solid var(--primary);
+  max-width: 100%;
+  overflow: hidden;
+}
+.chat-message.received .message-quote {
+  background: var(--surface-soft);
+  border-left-color: var(--primary);
+}
+.message-quote-sender {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--primary);
+}
+.chat-message.received .message-quote-sender {
+  color: var(--primary-strong);
+}
+.message-quote-text {
+  font-size: 0.82rem;
+  color: var(--ink-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Attachment image inside a bubble (click to open lightbox). */
+.message-image-btn {
+  display: block;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: zoom-in;
+  border-radius: 10px;
+  overflow: hidden;
+  line-height: 0;
+}
+.message-image {
+  display: block;
+  width: min(240px, 100%);
+  max-height: 320px;
+  object-fit: cover;
+  border-radius: 10px;
+  background: var(--border);
+}
+.message-edited {
+  font-size: 0.7rem;
+  color: var(--muted-light);
+  margin-top: 2px;
+}
+
+/* File card (PDF / non-image) inside a bubble. */
+.message-file-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  color: inherit;
+  text-decoration: none;
+  max-width: 100%;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.message-file-card:hover {
+  background: var(--primary-softer);
+  border-color: var(--primary);
+}
+.message-file-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--primary-soft);
+  color: var(--primary-strong);
+  flex: none;
+}
+.chat-message.sent .message-file-icon,
+.chat-message.read .message-file-icon {
+  background: var(--primary-quieter, rgba(0, 0, 0, 0.08));
+}
+.message-file-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.message-file-name {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 240px;
+}
+.message-file-size {
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+
+/* Per-message action toolbar (reply / edit / delete). */
+.message-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-bottom: 3px;
+  padding: 2px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+  animation: message-fade 0.15s ease;
+}
+.message-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: var(--ink-soft);
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.message-action-btn:hover {
+  background: var(--primary-softer);
+  color: var(--primary-strong);
+}
+.message-action-danger:hover {
+  background: var(--danger-soft);
+  color: var(--danger-ink);
+}
+
+/* Floating "jump to latest" button in the header. */
+.chat-jump-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: none;
+  background: var(--surface-soft);
+  color: var(--ink-soft);
+  cursor: pointer;
+  flex: none;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.chat-jump-btn:hover {
+  background: var(--primary-softer);
+  color: var(--primary-strong);
+}
+
+/* Reply bar above the composer. */
+.reply-bar {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--primary-softer);
+  border: 1px solid var(--primary);
+  color: var(--primary-strong);
+  flex: none;
+}
+.reply-bar > svg {
+  flex: none;
+  margin-top: 2px;
+}
+.reply-bar-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.reply-bar-sender {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--primary-strong);
+}
+.reply-bar-snippet {
+  font-size: 0.82rem;
+  color: var(--ink-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.reply-bar-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: var(--ink-soft);
+  cursor: pointer;
+  flex: none;
+}
+.reply-bar-remove:hover {
+  background: var(--danger-soft);
+  color: var(--danger-ink);
+}
+
+/* Drag & drop overlay. */
+.drop-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(32, 155, 229, 0.12);
+  border: 3px dashed var(--primary);
+  border-radius: 12px;
+  pointer-events: none;
+}
+.drop-overlay-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 24px 32px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--primary);
+  font-size: 1rem;
+  font-weight: 650;
+  color: var(--primary-strong);
+  box-shadow: var(--shadow-md);
+}
+.chat-window.dragging .chat-messages {
+  opacity: 0.6;
+}
+
+/* Image lightbox. */
+.lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(10, 12, 16, 0.86);
+  cursor: zoom-out;
+}
+.lightbox img {
+  max-width: 90vw;
+  max-height: 88vh;
+  object-fit: contain;
+  border-radius: 8px;
+  box-shadow: var(--shadow-md);
+}
+
+/* Inline edit of a message. */
+.edit-input {
+  flex: none;
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 40px;
+  max-height: 200px;
+  resize: none;
+  font-family: inherit;
+}
+.edit-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+/* Compose status + attachment size hint. */
+.compose-status {
+  font-size: 0.78rem;
+  color: var(--primary-strong);
+  padding-left: 4px;
+}
+.attachment-file-size {
+  font-size: 0.74rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+/* Header avatar image fills the circle. */
+.chat-partner-avatar {
+  overflow: hidden;
+}
+.chat-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* The composer stacks reply/preview above the input row. */
+.chat-compose {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+.compose-inner {
+  flex: 0 0 auto;
+}
+.compose-input {
+  font-family: inherit;
+}
+
+/* Mobile tweaks. */
+@media (max-width: 768px) {
+  .chat-message {
+    max-width: 85%;
+  }
+  .message-actions {
+    box-shadow: var(--shadow-md);
+  }
+  .chat-jump-btn {
+    width: 30px;
+    height: 30px;
+  }
+}

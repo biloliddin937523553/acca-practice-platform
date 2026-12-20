@@ -16,17 +16,17 @@ export default function ConversationPage() {
     : params.conversationId;
   const { ready, supabaseEnabled, user } = useProgress();
   const [partnerName, setPartnerName] = useState('');
+  const [partnerAvatarUrl, setPartnerAvatarUrl] = useState<string | null>(null);
 
   useEffect(() => {
     if (!ready || !supabaseEnabled || !user || !conversationId) return;
     void (async () => {
       try {
         const partner = await getConversationPartner(conversationId, user.id);
-        if (partner?.name) {
-          setPartnerName(partner.name);
-        }
+        if (partner?.name) setPartnerName(partner.name);
+        setPartnerAvatarUrl(partner?.avatarUrl ?? null);
       } catch {
-        // Fall back to default name if lookup fails
+        // Fall back to default name/avatar if lookup fails
       }
     })();
   }, [ready, supabaseEnabled, user, conversationId]);
@@ -56,7 +56,11 @@ export default function ConversationPage() {
           </Link>
         </div>
       </div>
-      <ChatWindow conversationId={conversationId ?? ''} partnerName={partnerName || 'Contact'} />
+      <ChatWindow
+        conversationId={conversationId ?? ''}
+        partnerName={partnerName || 'Contact'}
+        partnerAvatarUrl={partnerAvatarUrl}
+      />
     </div>
   );
 }

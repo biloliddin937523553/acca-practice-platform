@@ -1103,6 +1103,10 @@ create index if not exists direct_messages_conversation_created_idx
   on public.direct_messages (conversation_id, created_at desc);
 create index if not exists direct_messages_sender_idx on public.direct_messages (sender_id);
 
+-- Reply/quote: a message can reference another message in the same conversation.
+alter table public.direct_messages add column if not exists reply_to_id uuid references public.direct_messages (id) on delete set null;
+create index if not exists direct_messages_reply_idx on public.direct_messages (reply_to_id);
+
 -- Read receipts: tracks which users have seen which messages.
 create table if not exists public.message_read_receipts (
   message_id uuid not null references public.direct_messages (id) on delete cascade,
@@ -1216,10 +1220,12 @@ as $$
 $$;
 
 -- Send a message in a conversation. Returns the new message id.
+-- p_reply_to_id optionally quotes another message in the same conversation.
 create or replace function public.send_message(
   p_conversation_id uuid,
   p_body text,
-  p_attachment_id uuid default null
+  p_attachment_id uuid default null,
+  p_reply_to_id uuid default null
 )
 returns uuid
 language plpgsql
@@ -1250,8 +1256,16 @@ begin
     raise exception 'Message body cannot be empty.';
   end if;
 
-  insert into public.direct_messages (conversation_id, sender_id, body, attachment_id)
-  values (p_conversation_id, v_me, p_body, p_attachment_id)
+  -- If quoting, the target must be a message in the same conversation.
+  if p_reply_to_id is not null and not exists (
+    select 1 from public.direct_messages
+    where id = p_reply_to_id and conversation_id = p_conversation_id
+  ) then
+    raise exception 'Reply target is not in this conversation.';
+  end if;
+
+  insert into public.direct_messages (conversation_id, sender_id, body, attachment_id, reply_to_id)
+  values (p_conversation_id, v_me, p_body, p_attachment_id, p_reply_to_id)
   returning id into v_msg_id;
 
   -- Mark the message as read by the sender immediately.
@@ -1266,6 +1280,106 @@ begin
 
   return v_msg_id;
 end;
+$$;
+
+-- Drop the old 3-argument overload so callers use the reply-capable version.
+drop function if exists public.send_message(uuid, text, uuid);
+
+-- Edit the body of one of your own messages. Only the sender can edit.
+create or replace function public.edit_message(p_message_id uuid, p_body text)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_me uuid := auth.uid();
+  v_sender uuid;
+begin
+  if v_me is null then
+    raise exception 'You must be signed in.';
+  end if;
+
+  select sender_id into v_sender
+  from public.direct_messages
+  where id = p_message_id;
+
+  if v_sender is null then
+    raise exception 'Message not found.';
+  end if;
+
+  if v_sender <> v_me then
+    raise exception 'You can only edit your own messages.';
+  end if;
+
+  if char_length(trim(coalesce(p_body, ''))) < 1 then
+    raise exception 'Message body cannot be empty.';
+  end if;
+
+  update public.direct_messages
+  set body = trim(p_body),
+      edited_at = now()
+  where id = p_message_id;
+end;
+$$;
+
+-- Delete one of your own messages for everyone. Only the sender can delete.
+create or replace function public.delete_message(p_message_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_me uuid := auth.uid();
+  v_sender uuid;
+begin
+  if v_me is null then
+    raise exception 'You must be signed in.';
+  end if;
+
+  select sender_id into v_sender
+  from public.direct_messages
+  where id = p_message_id;
+
+  if v_sender is null then
+    raise exception 'Message not found.';
+  end if;
+
+  if v_sender <> v_me then
+    raise exception 'You can only delete your own messages.';
+  end if;
+
+  delete from public.direct_messages where id = p_message_id;
+end;
+$$;
+
+-- Read receipts (who has read which messages) in a conversation, for the other
+-- participant only. Security definer so ticks work without exposing receipts
+-- directly; returns only rows written by someone other than the caller.
+create or replace function public.get_conversation_read_status(p_conversation_id uuid)
+returns table (
+  message_id uuid,
+  user_id uuid,
+  read_at timestamptz
+)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select r.message_id, r.user_id, r.read_at
+  from public.message_read_receipts r
+  where r.user_id <> (select auth.uid())
+    and exists (
+      select 1
+      from public.direct_messages m
+      join public.conversation_participants p
+        on p.conversation_id = m.conversation_id
+      where m.id = r.message_id
+        and m.conversation_id = p_conversation_id
+        and p.user_id = (select auth.uid())
+    );
 $$;
 
 -- Mark messages in a conversation as read by the current user.
@@ -1513,7 +1627,15 @@ drop policy if exists "chat_attachments_select_participants" on storage.objects;
 create policy "chat_attachments_select_participants"
   on storage.objects for select
   to authenticated
-  using (bucket_id = 'chat-attachments');
+  using (
+    bucket_id = 'chat-attachments'
+    and exists (
+      select 1
+      from public.conversation_participants p
+      where p.user_id = (select auth.uid())
+        and p.conversation_id::text = split_part(name, '/', 2)
+    )
+  );
 
 drop policy if exists "chat_attachments_insert_authenticated" on storage.objects;
 create policy "chat_attachments_insert_authenticated"
@@ -1545,14 +1667,20 @@ create policy "avatars_insert_authenticated"
 -- ---------------------------------------------------------------------------
 
 revoke all on function public.get_or_create_conversation(uuid) from public, anon, authenticated;
-revoke all on function public.send_message(uuid, text, uuid) from public, anon, authenticated;
+revoke all on function public.send_message(uuid, text, uuid, uuid) from public, anon, authenticated;
+revoke all on function public.edit_message(uuid, text) from public, anon, authenticated;
+revoke all on function public.delete_message(uuid) from public, anon, authenticated;
+revoke all on function public.get_conversation_read_status(uuid) from public, anon, authenticated;
 revoke all on function public.mark_messages_read(uuid) from public, anon, authenticated;
 revoke all on function public.create_message_attachment(uuid, text, text, text, integer) from public, anon, authenticated;
 revoke all on function public.get_user_directory() from public, anon, authenticated;
 
 grant execute on function public.get_or_create_conversation(uuid) to authenticated;
 grant execute on function public.get_conversation_partner(uuid, uuid) to authenticated;
-grant execute on function public.send_message(uuid, text, uuid) to authenticated;
+grant execute on function public.send_message(uuid, text, uuid, uuid) to authenticated;
+grant execute on function public.edit_message(uuid, text) to authenticated;
+grant execute on function public.delete_message(uuid) to authenticated;
+grant execute on function public.get_conversation_read_status(uuid) to authenticated;
 grant execute on function public.mark_messages_read(uuid) to authenticated;
 grant execute on function public.create_message_attachment(uuid, text, text, text, integer) to authenticated;
 grant execute on function public.get_user_directory() to authenticated;

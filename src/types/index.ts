@@ -226,12 +226,23 @@ export interface ConversationParticipant {
   joinedAt: string;
 }
 
+/** A resolved direct-message attachment (signed URL + file info). */
+export interface AttachmentInfo {
+  url: string;
+  fileName: string;
+  mimeType: string;
+  fileSize: number;
+}
+
 export interface DirectMessage {
   id: string;
   conversationId: string;
   senderId: string;
   body: string;
   attachmentId?: string | null;
+  replyToId?: string | null;
+  /** Resolved attachment metadata (signed URL). Present when attachmentId exists. */
+  attachment?: AttachmentInfo | null;
   createdAt: string;
   editedAt?: string | null;
 }

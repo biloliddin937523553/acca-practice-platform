@@ -1,45 +1,100 @@
 'use client';
 
+/* eslint-disable @next/next/no-img-element -- dynamic signed/blob URLs (avatars, message attachments, lightbox) render correctly as native <img>; next/image would require remote patterns and fixed dimensions. */
+
 import Link from 'next/link';
-import Image from 'next/image';
-import { memo, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { ArrowLeft, Check, Paperclip, Send, XCircle } from 'lucide-react';
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type DragEvent,
+  type FormEvent,
+  type KeyboardEvent,
+} from 'react';
+import {
+  ArrowDown,
+  ArrowLeft,
+  Check,
+  CheckCheck,
+  FileText,
+  Paperclip,
+  Pencil,
+  Reply,
+  Send,
+  Trash2,
+  XCircle,
+} from 'lucide-react';
 import { getSupabaseClient } from '@/lib/supabase/client';
 import { useProgress } from '@/components/ProgressProvider';
 import {
+  deleteMessage,
+  editMessage,
   getMessages,
-  sendTextMessage,
-  uploadAndAttachFile,
+  getReadStatus,
+  resolveAttachmentUrls,
   sendMessageWithAttachment,
-  getAttachmentPublicUrl,
+  sendTextMessage,
   uiErrorMessage,
+  uploadAndAttachFile,
 } from '@/lib/messaging';
 import type { DirectMessage } from '@/types';
 
 interface ChatWindowProps {
   conversationId: string;
   partnerName: string;
+  partnerAvatarUrl?: string | null;
+}
+
+type MessageStatus = 'sent' | 'read' | 'received';
+
+interface PendingAttachment {
+  file: File;
+  /** Local object URL for images (preview). null for non-images. */
+  preview: string | null;
+  isImage: boolean;
 }
 
 interface MessageItemProps {
   msg: DirectMessage;
   partnerName: string;
   me: string;
-  index: number;
   dayBreak: boolean;
   sameSender: boolean;
+  status: MessageStatus;
+  replyTo: DirectMessage | null;
+  actionsOpen: boolean;
+  onAction: (messageId: string, action: 'reply' | 'edit' | 'delete') => void;
+  onToggleActions: (messageId: string) => void;
+  onOpenImage: (url: string) => void;
 }
 
-const MessageItem = memo(({ msg, partnerName, me, index, dayBreak, sameSender }: MessageItemProps) => {
-  const own = msg.senderId === me;
-  const isLast = index === 0; // first in reversed array = last chronologically
+function formatTime(iso: string): string {
+  return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
 
-  const formatTime = (iso: string): string => {
-    return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  };
+function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function snippet(text: string | null | undefined, fallback = 'Attachment'): string {
+  const cleaned = (text ?? '').replace(/\s+/g, ' ').trim();
+  if (!cleaned) return fallback;
+  return cleaned.length > 120 ? `${cleaned.slice(0, 120)}…` : cleaned;
+}
+
+const MessageItem = memo(({ msg, partnerName, me, dayBreak, sameSender, status, replyTo, actionsOpen, onAction, onToggleActions, onOpenImage }: MessageItemProps) => {
+  const own = status !== 'received';
+  const attachment = msg.attachment ?? null;
+  const isImage = attachment?.mimeType.startsWith('image/') ?? false;
 
   return (
-    <div className={`chat-message ${own ? 'sent' : 'received'}`}>
+    <div className={`chat-message ${status}`} data-message-id={msg.id}>
       {dayBreak && (
         <div className="message-day">
           {new Date(msg.createdAt).toLocaleDateString([], {
@@ -49,65 +104,118 @@ const MessageItem = memo(({ msg, partnerName, me, index, dayBreak, sameSender }:
           })}
         </div>
       )}
-      {!sameSender && !own ? (
-        <span className="message-sender">{partnerName}</span>
+      {!sameSender && !own ? <span className="message-sender">{partnerName}</span> : null}
+
+      {actionsOpen ? (
+        <div className="message-actions" role="toolbar" aria-label="Message actions">
+          <button type="button" className="message-action-btn" onClick={() => onAction(msg.id, 'reply')} title="Reply">
+            <Reply size={15} aria-hidden="true" />
+          </button>
+          {own ? (
+            <button type="button" className="message-action-btn" onClick={() => onAction(msg.id, 'edit')} title="Edit">
+              <Pencil size={15} aria-hidden="true" />
+            </button>
+          ) : null}
+          {own ? (
+            <button type="button" className="message-action-btn message-action-danger" onClick={() => onAction(msg.id, 'delete')} title="Delete">
+              <Trash2 size={15} aria-hidden="true" />
+            </button>
+          ) : null}
+        </div>
       ) : null}
-      <div className="message-bubble">
-        {msg.attachmentId ? (
-          <div className="message-attachment">
-            <Image src={getAttachmentPublicUrl(msg.attachmentId)} alt="Attachment" width={200} height={150} unoptimized />
-            <p className="attachment-filename">{msg.body || 'Attachment'}</p>
+
+      <div className="message-bubble" onClick={() => onToggleActions(msg.id)}>
+        {replyTo ? (
+          <div className="message-quote">
+            <span className="message-quote-sender">
+              {replyTo.senderId === me ? 'You' : partnerName}
+            </span>
+            <span className="message-quote-text">
+              {replyTo.attachment ? `📎 ${snippet(replyTo.body, replyTo.attachment.fileName)}` : snippet(replyTo.body)}
+            </span>
           </div>
+        ) : null}
+
+        {attachment ? (
+          isImage ? (
+            <button
+              type="button"
+              className="message-image-btn"
+              onClick={(e) => { e.stopPropagation(); onOpenImage(attachment.url); }}
+              title="Open full size"
+            >
+              <img className="message-image" src={attachment.url} alt={attachment.fileName} loading="lazy" />
+            </button>
+          ) : (
+            <a
+              className="message-file-card"
+              href={attachment.url}
+              target="_blank"
+              rel="noreferrer"
+              download={attachment.fileName}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <span className="message-file-icon"><FileText size={22} aria-hidden="true" /></span>
+              <span className="message-file-meta">
+                <span className="message-file-name">{attachment.fileName}</span>
+                <span className="message-file-size">{formatSize(attachment.fileSize)}</span>
+              </span>
+            </a>
+          )
         ) : (
           <p className="message-text">{msg.body}</p>
         )}
+
+        {msg.editedAt ? <span className="message-edited">edited</span> : null}
+
         <div className="message-meta">
           <span className="message-time">{formatTime(msg.createdAt)}</span>
           {own ? (
-            <span className={`message-status ${isLast ? 'visible' : ''}`}>
-              <Check size={14} aria-hidden="true" />
+            <span className={`message-status ${status}`} title={status === 'read' ? 'Read' : 'Sent'}>
+              {status === 'read' ? <CheckCheck size={15} aria-hidden="true" /> : <Check size={15} aria-hidden="true" />}
             </span>
           ) : null}
         </div>
       </div>
-      {msg.attachmentId && own ? (
-        <button
-          type="button"
-          className="message-remove-attachment"
-          aria-label="Remove attachment"
-        >
-          <XCircle size={14} aria-hidden="true" />
-        </button>
-      ) : null}
     </div>
   );
 });
 
 MessageItem.displayName = 'MessageItem';
 
-export function ChatWindow({ conversationId, partnerName }: ChatWindowProps) {
+export function ChatWindow({ conversationId, partnerName, partnerAvatarUrl }: ChatWindowProps) {
   const { ready, supabaseEnabled, user, displayName } = useProgress();
   const [messages, setMessages] = useState<DirectMessage[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
-  const [attachment, setAttachment] = useState<{ file: File; preview: string } | null>(null);
+  const [replyingTo, setReplyingTo] = useState<DirectMessage | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingText, setEditingText] = useState('');
+  const [pending, setPending] = useState<PendingAttachment | null>(null);
   const [typingUsers, setTypingUsers] = useState<string[]>([]);
   const [hasMoreMessages, setHasMoreMessages] = useState(true);
   const [loadingOlder, setLoadingOlder] = useState(false);
+  const [actionForId, setActionForId] = useState<string | null>(null);
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const [showScrollBtn, setShowScrollBtn] = useState(false);
+  const [readMessageIds, setReadMessageIds] = useState<Set<string>>(new Set());
+
   const listRef = useRef<HTMLDivElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const atBottomRef = useRef(true);
   const scrollRequestRef = useRef(false);
+  const dragDepthRef = useRef(0);
   const channelRef = useRef<ReturnType<NonNullable<ReturnType<typeof getSupabaseClient>>['channel']> | null>(null);
   const typingTimeoutRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const restoreScrollRef = useRef<{ top: number; height: number } | null>(null);
 
   const me = user?.id ?? '';
 
   const scrollToBottom = useCallback(() => {
-    if (listRef.current) {
-      listRef.current.scrollTop = listRef.current.scrollHeight;
-    }
+    if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
   }, []);
 
   const requestScrollToBottom = useCallback(() => {
@@ -120,69 +228,76 @@ export function ChatWindow({ conversationId, partnerName }: ChatWindowProps) {
     }
   }, [scrollToBottom]);
 
-  const handleTyping = () => {
+  // Auto-grow the compose textarea.
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
+  }, [draft]);
+
+  const fetchReadStatus = useCallback(async () => {
+    try {
+      const rows = await getReadStatus(conversationId);
+      setReadMessageIds(new Set(rows.map((r) => r.messageId)));
+    } catch {
+      /* non-fatal */
+    }
+  }, [conversationId]);
+
+  const handleTyping = useCallback(() => {
     const channel = channelRef.current;
     if (!channel || !user || !displayName) return;
-
-    const isTyping = draft.length > 0;
-    if (isTyping) {
-      channel.send({
-        type: 'broadcast',
-        event: 'typing',
-        payload: { userId: user.id, userName: displayName, conversationId },
-      });
-
-      setTypingUsers((prev) => (prev.includes(user.id) ? prev : [...prev, user.id]));
-
+    if (draft.length > 0) {
+      channel.send({ type: 'broadcast', event: 'typing', payload: { userId: user.id, userName: displayName, conversationId } });
       const existing = typingTimeoutRef.current.get(user.id);
       if (existing) clearTimeout(existing);
       const timeout = setTimeout(() => {
-        channel.send({
-          type: 'broadcast',
-          event: 'typing_stop',
-          payload: { userId: user.id, conversationId },
-        });
+        channel.send({ type: 'broadcast', event: 'typing_stop', payload: { userId: user.id, conversationId } });
         setTypingUsers((prev) => prev.filter((id) => id !== user.id));
         typingTimeoutRef.current.delete(user.id);
       }, 3000);
       typingTimeoutRef.current.set(user.id, timeout);
     } else {
-      channel.send({
-        type: 'broadcast',
-        event: 'typing_stop',
-        payload: { userId: user.id, conversationId },
-      });
+      channel.send({ type: 'broadcast', event: 'typing_stop', payload: { userId: user.id, conversationId } });
       setTypingUsers((prev) => prev.filter((id) => id !== user.id));
       const existing = typingTimeoutRef.current.get(user.id);
       if (existing) clearTimeout(existing);
       typingTimeoutRef.current.delete(user.id);
     }
-  };
+  }, [conversationId, displayName, user, draft.length]);
 
-  const loadMessages = useCallback(async () => {
+  const loadMessages = useCallback(async (opts?: { scrollToBottom?: boolean }) => {
     setLoading(true);
     setError(null);
     try {
       const { messages: list, hasMore } = await getMessages(conversationId);
       setMessages(list);
       setHasMoreMessages(hasMore);
-      atBottomRef.current = true;
-      requestScrollToBottom();
+      void fetchReadStatus();
+      if (opts?.scrollToBottom !== false) {
+        atBottomRef.current = true;
+        requestScrollToBottom();
+      }
     } catch (caught) {
       setError(uiErrorMessage(caught));
     } finally {
       setLoading(false);
     }
-  }, [conversationId, requestScrollToBottom]);
+  }, [conversationId, fetchReadStatus, requestScrollToBottom]);
 
   const loadOlderMessages = useCallback(async () => {
     if (loadingOlder || !hasMoreMessages || messages.length === 0) return;
+    const el = listRef.current;
+    const prevHeight = el?.scrollHeight ?? 0;
+    const prevTop = el?.scrollTop ?? 0;
     setLoadingOlder(true);
     setError(null);
     try {
       const oldest = messages[0];
       const { messages: older, hasMore } = await getMessages(conversationId, 100, oldest.createdAt);
       if (older.length > 0) {
+        restoreScrollRef.current = { top: prevTop, height: prevHeight };
         setMessages((prev) => [...older, ...prev]);
         setHasMoreMessages(hasMore);
         atBottomRef.current = false;
@@ -194,6 +309,202 @@ export function ChatWindow({ conversationId, partnerName }: ChatWindowProps) {
     }
   }, [conversationId, loadingOlder, hasMoreMessages, messages]);
 
+  // Restore scroll position after older messages are prepended.
+  useEffect(() => {
+    const restore = restoreScrollRef.current;
+    if (!restore) return;
+    const el = listRef.current;
+    if (el) {
+      el.scrollTop = restore.top + (el.scrollHeight - restore.height);
+    }
+    restoreScrollRef.current = null;
+  }, [messages]);
+
+  // Upsert a message by id (used by realtime and optimistic text sends).
+  const upsertMessage = useCallback((incoming: DirectMessage) => {
+    setMessages((prev) => {
+      const idx = prev.findIndex((m) => m.id === incoming.id);
+      if (idx >= 0) {
+        const copy = [...prev];
+        // Revoke a leaked blob preview when replacing with a signed URL.
+        const old = copy[idx];
+        if (old?.attachment?.url.startsWith('blob:') && incoming.attachment?.url && !incoming.attachment.url.startsWith('blob:')) {
+          URL.revokeObjectURL(old.attachment.url);
+        }
+        copy[idx] = incoming;
+        return copy;
+      }
+      return [...prev, incoming];
+    });
+  }, []);
+
+  const handleSend = useCallback(async () => {
+    if (sending) return;
+    const text = draft.trim();
+    if (!text && !pending) return;
+
+    setSending(true);
+    setError(null);
+    try {
+      if (pending) {
+        const file = pending.file;
+        const attachmentId = await uploadAndAttachFile(conversationId, file);
+        const messageId = await sendMessageWithAttachment(conversationId, attachmentId, text || null, replyingTo?.id ?? null);
+        // Optimistic echo with the local preview; realtime replaces it with the
+        // signed URL and revokes the blob (see upsertMessage).
+        upsertMessage({
+          id: messageId,
+          conversationId,
+          senderId: me,
+          body: text,
+          attachmentId,
+          replyToId: replyingTo?.id ?? null,
+          createdAt: new Date().toISOString(),
+          attachment: pending.preview
+            ? { url: pending.preview, fileName: file.name, mimeType: file.type, fileSize: file.size }
+            : null,
+        });
+        setPending(null);
+      } else {
+        const id = await sendTextMessage(conversationId, text, replyingTo?.id ?? null);
+        // Optimistic echo so the sender sees instantly; realtime will reconcile by id.
+        upsertMessage({
+          id,
+          conversationId,
+          senderId: me,
+          body: text,
+          replyToId: replyingTo?.id ?? null,
+          createdAt: new Date().toISOString(),
+        });
+      }
+      setDraft('');
+      setReplyingTo(null);
+      setEditingId(null);
+      setEditingText('');
+      void fetchReadStatus();
+    } catch (caught) {
+      setError(uiErrorMessage(caught));
+    } finally {
+      setSending(false);
+    }
+  }, [conversationId, draft, me, pending, replyingTo, sending, upsertMessage, fetchReadStatus]);
+
+  const handleFileSelect = useCallback((file: File | undefined | null) => {
+    if (!file) return;
+    const isImage = file.type.startsWith('image/');
+    const allowed = isImage || file.type === 'application/pdf';
+    if (!allowed) {
+      setError('Only images and PDF files can be attached.');
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setError('File must be 10 MB or smaller.');
+      return;
+    }
+    setPending((prev) => {
+      if (prev?.preview) URL.revokeObjectURL(prev.preview);
+      return {
+        file,
+        isImage,
+        preview: isImage ? URL.createObjectURL(file) : null,
+      };
+    });
+    setError(null);
+  }, []);
+
+  const handlePaste = useCallback((event: ClipboardEvent<HTMLTextAreaElement>) => {
+    const files = event.clipboardData?.files;
+    if (files && files.length > 0) {
+      event.preventDefault();
+      handleFileSelect(files[0]);
+    }
+  }, [handleFileSelect]);
+
+  const onDrop = useCallback((event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    dragDepthRef.current = 0;
+    setIsDragging(false);
+    handleFileSelect(event.dataTransfer?.files?.[0]);
+  }, [handleFileSelect]);
+
+  const onDragOver = useCallback((event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    if (event.dataTransfer?.types?.includes('Files')) setIsDragging(true);
+  }, []);
+
+  const onDragLeave = useCallback(() => {
+    dragDepthRef.current -= 1;
+    if (dragDepthRef.current <= 0) {
+      dragDepthRef.current = 0;
+      setIsDragging(false);
+    }
+  }, []);
+
+  const startEdit = useCallback((messageId: string, text: string) => {
+    setEditingId(messageId);
+    setEditingText(text);
+    setActionForId(null);
+  }, []);
+
+  const startReply = useCallback((message: DirectMessage) => {
+    setReplyingTo(message);
+    setActionForId(null);
+    textareaRef.current?.focus();
+  }, []);
+
+  const requestAction = useCallback((messageId: string, action: 'reply' | 'edit' | 'delete') => {
+    if (action === 'reply') {
+      const target = messages.find((m) => m.id === messageId);
+      if (target) startReply(target);
+      return;
+    }
+    if (action === 'edit') {
+      const target = messages.find((m) => m.id === messageId);
+      if (target) startEdit(target.id, target.body);
+      return;
+    }
+    if (action === 'delete') {
+      if (typeof window !== 'undefined' && window.confirm('Delete this message for everyone?')) {
+        void deleteMessage(messageId)
+          .then(() => {
+            setMessages((prev) => prev.filter((m) => m.id !== messageId));
+            setActionForId(null);
+            void fetchReadStatus();
+          })
+          .catch((caught) => setError(uiErrorMessage(caught)));
+      }
+    }
+  }, [messages, fetchReadStatus, startEdit, startReply]);
+
+  // Stable action dispatcher so memoized MessageItem stays cheap.
+  const handleAction = useCallback((messageId: string, action: 'reply' | 'edit' | 'delete') => {
+    requestAction(messageId, action);
+  }, [requestAction]);
+
+  const toggleActions = useCallback((messageId: string) => {
+    setActionForId((cur) => (cur === messageId ? null : messageId));
+  }, []);
+
+  const saveEdit = useCallback(async () => {
+    if (!editingId) return;
+    const text = editingText.trim();
+    if (!text) return;
+    try {
+      await editMessage(editingId, text);
+      setMessages((prev) => prev.map((m) => (m.id === editingId ? { ...m, body: text, editedAt: new Date().toISOString() } : m)));
+      setEditingId(null);
+      setEditingText('');
+    } catch (caught) {
+      setError(uiErrorMessage(caught));
+    }
+  }, [editingId, editingText]);
+
+  const cancelEdit = useCallback(() => {
+    setEditingId(null);
+    setEditingText('');
+  }, []);
+
+  // Subscribe to realtime inserts/deletes + typing.
   useEffect(() => {
     if (!ready || !supabaseEnabled || !user) return;
     void Promise.resolve().then(() => loadMessages());
@@ -201,28 +512,44 @@ export function ChatWindow({ conversationId, partnerName }: ChatWindowProps) {
     const supabase = getSupabaseClient();
     if (!supabase) return;
 
+    const handleInsert = async (payload: { new: Record<string, unknown> }) => {
+      const row = payload.new;
+      const base: DirectMessage = {
+        id: String(row.id),
+        conversationId: String(row.conversation_id),
+        senderId: String(row.sender_id),
+        body: String(row.body ?? ''),
+        attachmentId: (row.attachment_id as string) ?? null,
+        replyToId: (row.reply_to_id as string) ?? null,
+        createdAt: String(row.created_at),
+        editedAt: (row.edited_at as string) ?? null,
+      };
+      if (base.attachmentId) {
+        try {
+          const map = await resolveAttachmentUrls([base.attachmentId]);
+          const info = map.get(base.attachmentId);
+          if (info) base.attachment = info;
+        } catch { /* non-fatal */ }
+      }
+      upsertMessage(base);
+      void fetchReadStatus();
+    };
+
     channelRef.current = supabase
       .channel(`conversation:${conversationId}`)
-      .on(
-        'postgres_changes',
-        {
-          event: 'INSERT',
-          schema: 'public',
-          table: 'direct_messages',
-          filter: `conversation_id=eq.${conversationId}`,
-        },
-        (payload: { new: DirectMessage }) => {
-          const newMsg = payload.new;
-          setMessages((prev) => {
-            if (prev.some((m) => m.id === newMsg.id)) return prev;
-            atBottomRef.current = true;
-            return [...prev, newMsg];
-          });
-        },
-      )
-      .on('broadcast', { event: 'typing' }, (payload: { payload: { userId: string; userName: string; conversationId: string } }) => {
-        const { userId } = payload.payload;
-        if (userId === user?.id) return;
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'direct_messages', filter: `conversation_id=eq.${conversationId}` }, (payload) => {
+        void handleInsert(payload as unknown as { new: Record<string, unknown> });
+      })
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'direct_messages', filter: `conversation_id=eq.${conversationId}` }, (payload) => {
+        const id = (payload as unknown as { old: { id: string } }).old?.id;
+        if (id) {
+          setMessages((prev) => prev.filter((m) => m.id !== id));
+          setActionForId((cur) => (cur === id ? null : cur));
+        }
+      })
+      .on('broadcast', { event: 'typing' }, (payload: { payload: { userId: string } }) => {
+        const userId = payload.payload?.userId;
+        if (!userId || userId === user?.id) return;
         setTypingUsers((prev) => (prev.includes(userId) ? prev : [...prev, userId]));
         const existing = typingTimeoutRef.current.get(userId);
         if (existing) clearTimeout(existing);
@@ -233,7 +560,8 @@ export function ChatWindow({ conversationId, partnerName }: ChatWindowProps) {
         typingTimeoutRef.current.set(userId, timeout);
       })
       .on('broadcast', { event: 'typing_stop' }, (payload: { payload: { userId: string } }) => {
-        const { userId } = payload.payload;
+        const userId = payload.payload?.userId;
+        if (!userId) return;
         const existing = typingTimeoutRef.current.get(userId);
         if (existing) clearTimeout(existing);
         typingTimeoutRef.current.delete(userId);
@@ -247,14 +575,39 @@ export function ChatWindow({ conversationId, partnerName }: ChatWindowProps) {
         channelRef.current = null;
       }
     };
-  }, [ready, supabaseEnabled, user, conversationId, loadMessages]);
+  }, [ready, supabaseEnabled, user, conversationId, loadMessages, upsertMessage, fetchReadStatus]);
 
-  // Auto-scroll when at bottom and new messages arrive
+  // Auto-scroll when near the bottom and new messages arrive.
   useEffect(() => {
-    if (atBottomRef.current && messages.length > 0) {
-      requestScrollToBottom();
-    }
+    if (atBottomRef.current && messages.length > 0) requestScrollToBottom();
   }, [messages.length, requestScrollToBottom]);
+
+  // Track scroll position to show the "jump to latest" button.
+  const handleScroll = useCallback(() => {
+    const el = listRef.current;
+    if (!el) return;
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+    atBottomRef.current = nearBottom;
+    setShowScrollBtn(!nearBottom && messages.length > 0);
+  }, [messages.length]);
+
+  // Index messages (chronological) and precompute display flags.
+  const messageItems = useMemo(() => {
+    const byId = new Map(messages.map((m) => [m.id, m]));
+    return messages.map((msg, index) => {
+      const prev = messages[index - 1];
+      const own = msg.senderId === me;
+      const status: MessageStatus = own ? (readMessageIds.has(msg.id) ? 'read' : 'sent') : 'received';
+      return {
+        key: msg.id,
+        msg,
+        dayBreak: index === 0 || new Date(msg.createdAt).getDate() !== new Date(prev.createdAt).getDate() || new Date(prev.createdAt).getTime() > new Date(msg.createdAt).getTime(),
+        sameSender: index > 0 && msg.senderId === prev.senderId,
+        status,
+        replyTo: msg.replyToId ? byId.get(msg.replyToId) ?? null : null,
+      };
+    });
+  }, [messages, me, readMessageIds]);
 
   if (!ready) return null;
   if (!supabaseEnabled || !user) {
@@ -271,83 +624,37 @@ export function ChatWindow({ conversationId, partnerName }: ChatWindowProps) {
     );
   }
 
-  if (error) {
-    return (
-      <div className="banner banner-error" role="alert">
-        <span className="banner-body">{error}</span>
-      </div>
-    );
-  }
-
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (sending || (!draft.trim() && !attachment)) return;
-
-    setSending(true);
-    setError(null);
-
-    try {
-      if (attachment) {
-        const { attachmentId } = await uploadAndAttachFile(
-          conversationId,
-          attachment.file,
-        );
-        await sendMessageWithAttachment(conversationId, attachmentId, draft.trim() || undefined);
-        setAttachment(null);
-      } else {
-        await sendTextMessage(conversationId, draft.trim());
-      }
-      setDraft('');
-    } catch (caught) {
-      setError(uiErrorMessage(caught));
-    } finally {
-      setSending(false);
-    }
-  };
-
-  const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    if (!file.type.startsWith('image/') && file.type !== 'application/pdf') {
-      setError('Only images and PDF files are allowed.');
-      return;
-    }
-    if (file.size > 10 * 1024 * 1024) {
-      setError('File must be under 10 MB.');
-      return;
-    }
-    const preview = URL.createObjectURL(file);
-    setAttachment({ file, preview });
-    event.target.value = '';
-  };
-
-  const removeAttachment = () => {
-    setAttachment(null);
-  };
-
-  // Precompute per-message display flags to keep MessageItem memoized and cheap.
-  const messageItems = messages.map((msg, index) => {
-    const prev = messages[index - 1];
-    const dayBreak = index === 0 || new Date(msg.createdAt).getDate() !== new Date(prev.createdAt).getDate();
-    const sameSender = index > 0 && msg.senderId === prev.senderId;
-    return { msg, index, dayBreak, sameSender };
-  });
+  const canSend = sending || (!draft.trim() && !pending);
 
   return (
-    <div className="chat-window">
+    <div
+      className={`chat-window${isDragging ? ' dragging' : ''}`}
+      onDragOver={onDragOver}
+      onDragLeave={onDragLeave}
+      onDrop={onDrop}
+    >
       <div className="chat-header">
-        <Link href="/messages" className="chat-back">
-          <ArrowLeft size={16} aria-hidden="true" />
+        <Link href="/messages" className="chat-back" aria-label="Back to messages">
+          <ArrowLeft size={18} aria-hidden="true" />
         </Link>
-        <div className="chat-header-info">
-          <span className="chat-partner-avatar" aria-hidden="true">
-            {partnerName.charAt(0).toUpperCase()}
-          </span>
-          <div>
-            <span className="chat-partner-name">{partnerName}</span>
-            <span className="chat-partner-status">Online</span>
-          </div>
+        <div className="chat-partner-avatar">
+          {partnerAvatarUrl ? (
+            <img src={partnerAvatarUrl} alt="" className="chat-avatar-img" />
+          ) : (
+            partnerName.charAt(0).toUpperCase()
+          )}
         </div>
+        <div className="chat-header-info">
+          <span className="chat-partner-name">{partnerName}</span>
+          <span className="chat-partner-status">
+            {typingUsers.length > 0 ? 'typing…' : 'Online'}
+          </span>
+        </div>
+        {showScrollBtn ? (
+          <button type="button" className="chat-jump-btn" onClick={() => { atBottomRef.current = true; setShowScrollBtn(false); requestScrollToBottom(); }} title="Jump to latest">
+            <ArrowDown size={16} aria-hidden="true" />
+          </button>
+        ) : null}
       </div>
 
       {typingUsers.length > 0 ? (
@@ -369,82 +676,141 @@ export function ChatWindow({ conversationId, partnerName }: ChatWindowProps) {
         </div>
       ) : null}
 
-      <div className="chat-messages" ref={listRef} role="log" aria-live="polite">
-        {hasMoreMessages && messages.length > 0 && !loadingOlder ? (
-          <button
-            type="button"
-            className="chat-load-more"
-            onClick={loadOlderMessages}
-          >
-            Load more messages
-          </button>
-        ) : null}
-        {loadingOlder && messages.length > 0 ? (
-          <p className="chat-loading">Loading older messages…</p>
-        ) : null}
+      {isDragging ? (
+        <div className="drop-overlay" aria-hidden="true">
+          <div className="drop-overlay-inner">
+            <Paperclip size={28} aria-hidden="true" />
+            <span>Drop a file to attach</span>
+          </div>
+        </div>
+      ) : null}
+
+      <div className="chat-messages" ref={listRef} role="log" aria-live="polite" onScroll={handleScroll}>
         {loading ? (
           <p className="chat-loading">Loading messages…</p>
         ) : messages.length === 0 ? (
-          <p className="chat-empty">
-            No messages yet. Say hello to {partnerName}.
-          </p>
+          <p className="chat-empty">No messages yet. Say hello to {partnerName}.</p>
         ) : (
           <>
-            {messageItems
-              .slice()
-              .reverse()
-              .map(({ msg, index, dayBreak, sameSender }) => (
+            {hasMoreMessages && !loadingOlder ? (
+              <button type="button" className="chat-load-more" onClick={loadOlderMessages}>
+                Load older messages
+              </button>
+            ) : null}
+            {loadingOlder ? <p className="chat-loading">Loading older messages…</p> : null}
+            {messageItems.map((item) =>
+              editingId === item.msg.id ? (
+                <div className="chat-message sent" key={item.key}>
+                  <div className="message-bubble">
+                    <textarea
+                      className="compose-input edit-input"
+                      value={editingText}
+                      onChange={(e) => setEditingText(e.target.value)}
+                      onKeyDown={(e: KeyboardEvent<HTMLTextAreaElement>) => {
+                        if (e.key === 'Enter' && !e.shiftKey) {
+                          e.preventDefault();
+                          void saveEdit();
+                        }
+                        if (e.key === 'Escape') cancelEdit();
+                      }}
+                      autoFocus
+                    />
+                    <div className="edit-actions">
+                      <button type="button" className="btn btn-primary btn-sm" onClick={() => void saveEdit()}>Save</button>
+                      <button type="button" className="btn btn-ghost btn-sm" onClick={cancelEdit}>Cancel</button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
                 <MessageItem
-                  key={msg.id}
-                  msg={msg}
+                  key={item.key}
+                  msg={item.msg}
                   partnerName={partnerName}
                   me={me}
-                  index={index}
-                  dayBreak={dayBreak}
-                  sameSender={sameSender}
+                  dayBreak={item.dayBreak}
+                  sameSender={item.sameSender}
+                  status={item.status}
+                  replyTo={item.replyTo}
+                  actionsOpen={actionForId === item.msg.id}
+                  onAction={handleAction}
+                  onToggleActions={toggleActions}
+                  onOpenImage={setLightboxUrl}
                 />
-              ))}
+              ),
+            )}
             <div style={{ height: 1 }} />
           </>
         )}
       </div>
 
-      <form className="chat-compose" onSubmit={handleSubmit}>
-        <div className="compose-inner">
-          {attachment ? (
-            <div className="compose-attachment-preview">
-              <Image src={attachment.preview} alt="Attachment preview" width={48} height={48} unoptimized />
-              <span className="attachment-file-name">{attachment.file.name}</span>
-              <button type="button" className="compose-attachment-remove" onClick={removeAttachment}>
-                <XCircle size={16} aria-hidden="true" />
-              </button>
+      {lightboxUrl ? (
+        <div className="lightbox" role="dialog" aria-modal="true" aria-label="Image preview" onClick={() => setLightboxUrl(null)}>
+          <img src={lightboxUrl} alt="Preview" />
+        </div>
+      ) : null}
+
+      <form className="chat-compose" onSubmit={(e: FormEvent<HTMLFormElement>) => { e.preventDefault(); void handleSend(); }}>
+        {replyingTo ? (
+          <div className="reply-bar">
+            <Reply size={14} aria-hidden="true" />
+            <div className="reply-bar-text">
+              <span className="reply-bar-sender">Replying to {replyingTo.senderId === me ? 'you' : partnerName}</span>
+              <span className="reply-bar-snippet">
+                {replyingTo.attachment ? `📎 ${snippet(replyingTo.body, replyingTo.attachment.fileName)}` : snippet(replyingTo.body)}
+              </span>
             </div>
-          ) : null}
-          <input
+            <button type="button" className="reply-bar-remove" aria-label="Cancel reply" onClick={() => setReplyingTo(null)}>
+              <XCircle size={16} aria-hidden="true" />
+            </button>
+          </div>
+        ) : null}
+
+        {pending ? (
+          <div className="compose-attachment-preview">
+            {pending.isImage && pending.preview ? (
+              <img src={pending.preview} alt="Pending attachment" />
+            ) : (
+              <span className="message-file-icon"><FileText size={20} aria-hidden="true" /></span>
+            )}
+            <span className="attachment-file-name">{pending.file.name}</span>
+            <span className="attachment-file-size">{formatSize(pending.file.size)}</span>
+            <button type="button" className="compose-attachment-remove" aria-label="Remove attachment" onClick={() => {
+              if (pending.preview) URL.revokeObjectURL(pending.preview);
+              setPending(null);
+            }}>
+              <XCircle size={16} aria-hidden="true" />
+            </button>
+          </div>
+        ) : null}
+
+        <div className="compose-inner">
+          <label className="compose-attach" aria-label="Attach a file">
+            <Paperclip size={18} aria-hidden="true" />
+            <input type="file" accept="image/*,.pdf" onChange={(e) => handleFileSelect(e.target.files?.[0])} />
+          </label>
+          <textarea
+            ref={textareaRef}
             className="compose-input"
-            type="text"
             value={draft}
-            placeholder={attachment ? 'Add a caption…' : `Message ${partnerName}…`}
-            onChange={(event) => {
-              setDraft(event.target.value);
-              handleTyping();
+            placeholder={pending ? 'Add a caption…' : `Message ${partnerName}…`}
+            onChange={(e) => { setDraft(e.target.value); handleTyping(); }}
+            onKeyDown={(e: KeyboardEvent<HTMLTextAreaElement>) => {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                void handleSend();
+              }
             }}
+            onPaste={handlePaste}
             disabled={sending}
+            rows={1}
             autoComplete="off"
             spellCheck={false}
           />
-          <label className="compose-attach" aria-label="Attach a file">
-            <Paperclip size={18} aria-hidden="true" />
-            <input type="file" accept="image/*,.pdf" onChange={handleFileChange} />
-          </label>
-          <button
-            type="submit"
-            className="compose-send"
-            disabled={sending || (!draft.trim() && !attachment)}
-          >
+          <button type="submit" className="compose-send" disabled={canSend} aria-label="Send">
             <Send size={18} aria-hidden="true" />
           </button>
         </div>
+        {sending ? <span className="compose-status">Sending…</span> : null}
       </form>
     </div>
   );

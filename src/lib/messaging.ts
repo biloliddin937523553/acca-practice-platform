@@ -1,6 +1,7 @@
 import { getSupabaseClient } from '@/lib/supabase/client';
 import { uiErrorMessage } from '@/lib/errors';
 import type {
+  AttachmentInfo,
   ChatUser,
   Conversation,
   ConversationParticipant,
@@ -208,7 +209,51 @@ export async function getConversations(): Promise<Conversation[]> {
   return conversations;
 }
 
-/** Fetches messages in a conversation, ordered oldest first. Returns messages and whether more exist. */
+/** Resolves attachment row ids into signed URLs so private files can be displayed. */
+export async function resolveAttachmentUrls(
+  attachmentIds: string[],
+): Promise<Map<string, AttachmentInfo>> {
+  const client = requireSupabase();
+  const ids = Array.from(new Set(attachmentIds.filter(Boolean))) as string[];
+  const map = new Map<string, AttachmentInfo>();
+  if (ids.length === 0) return map;
+
+  const { data, error } = await client
+    .from('message_attachments')
+    .select('id, storage_path, file_name, mime_type, file_size')
+    .in('id', ids);
+  if (error) throw error;
+
+  for (const row of (data ?? []) as Array<Record<string, unknown>>) {
+    const id = String(row.id);
+    const path = String(row.storage_path);
+    // Private bucket: mint a signed URL (long expiry so chat history stays
+    // visible). The participants-only storage policy still gates access.
+    const { data: signed } = await client.storage
+      .from('chat-attachments')
+      .createSignedUrl(path, 60 * 60 * 24 * 7);
+    map.set(id, {
+      url: signed?.signedUrl ?? '',
+      fileName: (row.file_name as string) ?? 'Attachment',
+      mimeType: (row.mime_type as string) ?? '',
+      fileSize: Number(row.file_size ?? 0),
+    });
+  }
+  return map;
+}
+
+function enrichMessages(
+  messages: DirectMessage[],
+  attachmentMap: Map<string, AttachmentInfo>,
+): DirectMessage[] {
+  return messages.map((m) => {
+    if (!m.attachmentId) return m;
+    const info = attachmentMap.get(m.attachmentId);
+    return info ? { ...m, attachment: info } : m;
+  });
+}
+
+/** Fetches messages in a conversation, ordered oldest first. Returns messages (with resolved attachments and reply targets) and whether more exist. */
 export async function getMessages(
   conversationId: string,
   limit = 100,
@@ -220,7 +265,7 @@ export async function getMessages(
 
   let query = client
     .from('direct_messages')
-    .select('id, conversation_id, sender_id, body, attachment_id, created_at, edited_at')
+    .select('id, conversation_id, sender_id, body, attachment_id, reply_to_id, created_at, edited_at')
     .eq('conversation_id', conversationId)
     .order('created_at', { ascending: true })
     .limit(limit + 1);
@@ -239,40 +284,44 @@ export async function getMessages(
   // Mark messages as read by the current user.
   await client.rpc('mark_messages_read', { p_conversation_id: conversationId });
 
-  return {
-    messages: pageRows.map((m) => ({
-      id: m.id,
-      conversationId: m.conversation_id,
-      senderId: m.sender_id,
-      body: m.body,
-      attachmentId: m.attachment_id ?? null,
-      createdAt: m.created_at,
-      editedAt: m.edited_at ?? null,
-    })),
-    hasMore,
-  };
+  const base: DirectMessage[] = pageRows.map((m) => ({
+    id: m.id,
+    conversationId: m.conversation_id,
+    senderId: m.sender_id,
+    body: m.body,
+    attachmentId: m.attachment_id ?? null,
+    replyToId: m.reply_to_id ?? null,
+    createdAt: m.created_at,
+    editedAt: m.edited_at ?? null,
+  }));
+
+  const attachmentIds = base.map((m) => m.attachmentId).filter(Boolean) as string[];
+  const attachmentMap = await resolveAttachmentUrls(attachmentIds);
+  return { messages: enrichMessages(base, attachmentMap), hasMore };
 }
 
-/** Sends a text message in a conversation. Returns the new message id. */
+/** Sends a text message in a conversation (optionally replying to another message). Returns the new message id. */
 export async function sendTextMessage(
   conversationId: string,
   body: string,
+  replyToId?: string | null,
 ): Promise<string> {
   const client = requireSupabase();
   const { data, error } = await client.rpc('send_message', {
     p_conversation_id: conversationId,
     p_body: body,
     p_attachment_id: null,
+    p_reply_to_id: replyToId ?? null,
   });
   if (error) throw error;
   return data as string;
 }
 
-/** Uploads a file attachment to storage and creates the attachment record. */
+/** Uploads a file attachment to storage and creates the attachment record. Returns the attachment id. */
 export async function uploadAndAttachFile(
   conversationId: string,
   file: File,
-): Promise<{ attachmentId: string; publicUrl: string }> {
+): Promise<string> {
   const client = requireSupabase();
   const me = (await client.auth.getUser()).data.user;
   if (!me) throw new Error('Not signed in.');
@@ -289,10 +338,6 @@ export async function uploadAndAttachFile(
 
   if (uploadError) throw uploadError;
 
-  const { data: urlData } = client.storage
-    .from('chat-attachments')
-    .getPublicUrl(storagePath);
-
   const { data, error: attachError } = await client.rpc('create_message_attachment', {
     p_conversation_id: conversationId,
     p_storage_path: storagePath,
@@ -302,27 +347,58 @@ export async function uploadAndAttachFile(
   });
 
   if (attachError) throw attachError;
-
-  return {
-    attachmentId: data as string,
-    publicUrl: urlData.publicUrl,
-  };
+  return data as string;
 }
 
-/** Sends a message with an attachment. Returns the new message id. */
+/** Sends a message with an attachment (optionally replying). Returns the new message id. */
 export async function sendMessageWithAttachment(
   conversationId: string,
   attachmentId: string,
-  body?: string,
+  body?: string | null,
+  replyToId?: string | null,
 ): Promise<string> {
   const client = requireSupabase();
   const { data, error } = await client.rpc('send_message', {
     p_conversation_id: conversationId,
     p_body: body ?? null,
     p_attachment_id: attachmentId,
+    p_reply_to_id: replyToId ?? null,
   });
   if (error) throw error;
   return data as string;
+}
+
+/** Edits one of your own messages. */
+export async function editMessage(messageId: string, body: string): Promise<void> {
+  const client = requireSupabase();
+  const { error } = await client.rpc('edit_message', {
+    p_message_id: messageId,
+    p_body: body,
+  });
+  if (error) throw error;
+}
+
+/** Deletes one of your own messages for everyone. */
+export async function deleteMessage(messageId: string): Promise<void> {
+  const client = requireSupabase();
+  const { error } = await client.rpc('delete_message', { p_message_id: messageId });
+  if (error) throw error;
+}
+
+/** Read receipts written by the other participant in a conversation (for read ticks). */
+export async function getReadStatus(
+  conversationId: string,
+): Promise<Array<{ messageId: string; userId: string; readAt: string }>> {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('get_conversation_read_status', {
+    p_conversation_id: conversationId,
+  });
+  if (error) throw error;
+  return ((data ?? []) as Array<Record<string, unknown>>).map((r) => ({
+    messageId: String(r.message_id),
+    userId: String(r.user_id),
+    readAt: String(r.read_at),
+  }));
 }
 
 /** Updates the current user's profile avatar URL. */
@@ -350,13 +426,6 @@ export async function getMyProfile(): Promise<ProfileRow | null> {
 
   if (error) throw error;
   return (data ?? null) as ProfileRow | null;
-}
-
-/** Gets a public URL for a stored attachment. */
-export function getAttachmentPublicUrl(storagePath: string): string {
-  const client = requireSupabase();
-  const { data } = client.storage.from('chat-attachments').getPublicUrl(storagePath);
-  return data.publicUrl;
 }
 
 /** Uploads a profile avatar to the public avatars bucket and returns the public URL. */
