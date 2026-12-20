@@ -117,11 +117,17 @@ A browser that uses local mode cannot see progress saved in another browser. Thi
 
 - The **Study** link in the main navigation sits above **Practice**. The home page also has a Study Hub card above the Practice card.
 - Use the **FR / TX** paper tabs to switch papers, like on the Practice page.
-- **FR:** the chapter list follows the contents page of the Kaplan ACCA FR Study Text 2026-27. Each chapter card shows the chapter number, title and printed page range. Click a chapter to open the reader (`/study/fr/[chapter]`). The reader opens the PDF at the right page, with **Previous chapter**, **Next chapter** and **Back to chapter list** links.
-- **TX:** there is no TX study book yet. The TX tab shows a clear empty state. When signed in as an admin, the TX tab also shows the upload control.
-- **Private book pages:** only the admin account (`profiles.role = 'admin'`) can open the PDF. Other signed-in users can see the Study Hub and the chapter titles, with a note that the book pages are private to the admin. The app checks this on the page, and the database checks it again with Row Level Security and storage policies.
-- **Private storage:** the PDF is kept in the private Supabase Storage bucket `study-books`, not in the public GitHub repository or any public website folder. The admin uploads the PDF in the Admin area under **Study books** (or from the TX tab). The upload limit is 50 MB per file. The reader uses a short signed link (10 minutes) and shows a clear message if no book is uploaded yet.
-- The book is the owner's own copy and is not committed to the public repository. The chapter list in `src/data/study/frChapters.ts` stores only chapter titles and page numbers, with no book text. PDF page = printed page + 1.
+- The Study Hub has a small left menu (**Chapters, Flashcards, Quizzes, Practice, Search**) and a main area with tabs (**Table of Contents, Notes, Bookmarks, Highlights**).
+- **Table of Contents:** chapters open as an accordion. Each chapter row shows `Chapter N: Title` with a chevron. Expanding it shows the numbered sections (for example `1.1 Scope of the syllabus`) and, under each section, its numbered sub-sections (`1.1.1`, `1.1.2`, ...) as links. There is a filter box and **Expand All | Collapse All**.
+- **Section reader:** click a section or sub-section to open `/study/fr/section/[sectionId]` or `/study/tx/section/[sectionId]`. The reader shows back/forward arrows, the numbered heading, the original note body (headings, paragraphs, bullet lists, tables, exam tips and worked examples), **Previous / Next** section links and a back link to the chapter list. On the right is **Rate your confidence** (High / Medium / Low), the Category (chapter title), a **Continue** button to the next section and a bookmark button. A section is marked as read when confidence is set or Continue is pressed. Under the notes the learner can write a private note for the section, and can select text to save a highlight.
+- **Notes, Bookmarks and Highlights tabs:** show the signed-in user's own entries for the current paper, with links back to the section and remove buttons where relevant.
+- **Flashcards:** a short deck for each chapter, built from that chapter's key points. Click the card to flip, or use Flip card / Previous / Next.
+- **Quizzes:** each chapter shows **Practise this chapter** when the existing question bank has matching questions (FR topics and TX-UK chapter codes). Chapters with no matching questions hide the button. Practice links open the existing `/practice/[topicId]` page; the question bank is not duplicated.
+- **Search:** finds sections and sub-sections by title and note text in both FR and TX, with snippets and links to the section.
+- **Content:** all notes are original revision notes written for this app in simple English. FR has the 26 chapter titles already in the app (chapters 23–26 are short appendices/references). TX-UK has 32 chapters in syllabus areas A to F. Content lives in `src/data/study/fr/` (one file per chapter) and `src/data/study/tx/` (one file per area). Chapter titles follow the standard FR contents order; no Kaplan or ACCA Study Hub text is copied or stored.
+- **Per-user study data:** confidence ratings, read marks, notes, bookmarks and highlights are saved in the Supabase tables `study_progress`, `study_notes`, `study_bookmarks` and `study_highlights`. Row Level Security lets each user read and change only their own rows. When Supabase is not configured, when the user is signed out, or if the tables have not been created yet, the Study Hub falls back to this browser's localStorage so it still works.
+- **Private PDF reader (admin only, optional):** the earlier `/study/fr/[chapter]` reader and the Admin area **Study books** card still work. Only the admin account (`profiles.role = 'admin'`) can open the PDF. Other users now study with the original notes instead. The Study Hub does not depend on the PDF.
+- **Private storage:** the PDF is kept in the private Supabase Storage bucket `study-books`, not in the public GitHub repository or any public website folder. The admin uploads the PDF in the Admin area under **Study books**. The upload limit is 50 MB per file. The reader uses a short signed link (10 minutes) and shows a clear message if no book is uploaded yet. The chapter list in `src/data/study/frChapters.ts` stores only chapter titles and page numbers, with no book text. PDF page = printed page + 1.
 
 ### Admin area (`/admin`) (optional, needs Supabase and an admin account)
 
@@ -129,7 +135,7 @@ A browser that uses local mode cannot see progress saved in another browser. Thi
 - A normal user who opens `/admin` directly sees a clear **Not allowed** message.
 - **All accounts:** the admin sees every registered account with its name, email, registration date, role, banned status and last activity. The list has a search box (name or email) and a sort menu (newest or oldest registration, name, last activity). Passwords cannot be viewed for security; Supabase stores them hashed.
 - **Send password reset:** each account row has a **Send password reset** button. It calls `supabase.auth.resetPasswordForEmail` and sends a link to the user's email. The link opens `/reset-password` in the app, where the user chooses a new password.
-- **Study books:** the admin can upload, replace or remove the private PDF for FR and TX. Each book is saved in the `study_books` table and the private `study-books` storage bucket at a stable path (`fr/study-text.pdf` or `tx/study-text.pdf`). The card shows the current file name and upload date. If an upload fails, the page shows a clear error.
+- **Study books:** the admin can upload, replace or remove the private PDF for FR and TX. Each book is saved in the `study_books` table and the private `study-books` storage bucket at a stable path (`fr/study-text.pdf` or `tx/study-text.pdf`). The card shows the current file name and upload date. If an upload fails, the page shows a clear error. The Study Hub notes for all users do not need this upload.
 - **Class rules:** the admin can edit a short text. It is stored in the shared `class_rules` table and shown at the top of `/class` for everyone. In local mode the default rules text is shown.
 - **Manage groups:** the admin sees every class group, can rename or delete any group, and can remove a member from a group.
 - **Messages:** the admin sees every message with the sender's name and email, can filter by user, and can delete any message. Normal class chat still refreshes every 5 seconds.
@@ -436,11 +442,15 @@ src/
     attempts/[id]/             One saved session with full review
     class/                     Class group page (class rules, groups, class chat)
     admin/                     Admin area (accounts, rules, groups, messages, bans)
+    study/                     Study Hub, section reader pages and study CSS
     reset-password/            Set a new password from an email reset link
     login/                     Sign in, sign up and local-mode notice
   components/
     AppShell.tsx               Sidebar, mobile top bar and bottom navigation
     ProgressProvider.tsx       Local storage + Supabase progress logic
+    StudyDataProvider.tsx      Per-user study confidence, notes, bookmarks, highlights
+    StudySectionReader.tsx     Study Hub section reader
+    study/                     Note blocks renderer and flashcards
     StudySession.tsx           Practice and review session UI
     MockSession.tsx            Timed OT mock exam UI (FR)
     TxRealMockSession.tsx      TX-UK real exam mock with Sections A, B and C and self-marking
@@ -449,6 +459,9 @@ src/
   data/papers/                 Papers as data
     fr/                        FR topics, questions
     tx-uk/                     TX-UK topics, chapters, questions, written questions
+  data/study/                  Study Hub content and helpers
+    fr/                        Original FR revision notes (26 chapters)
+    tx/                        Original TX-UK revision notes (areas A to F)
   lib/                         Answer checking, attempt helpers, Supabase client
   types/                       Shared TypeScript types
 supabase/schema.sql            Database tables, security rules and functions
@@ -469,5 +482,6 @@ scripts/validate-questions.ts  Question bank and TX-UK structure checker
 - Class chat is plain text. There are no edits, deletes, reactions, attachments or direct messages yet. New messages arrive by a check every few seconds, not by a live connection.
 - The class page shows all your class groups, and each group has its own chat room. The current design is ready for more than one group. The class page leaderboard still uses the latest FR result.
 - Local-mode progress is tied to one browser. It is not merged into a new account.
+- Study Hub notes are original summaries written for this app, not a copy of any textbook. FR chapters 23–26 (employability, appendices and references) are short. Always check the ACCA examinable documents for your exam sitting, especially for TX-UK rates and allowances. Highlights are saved as quoted text from a section and shown with a yellow mark where the text appears; they are not a full annotation editor.
 - Tax rates and allowances change each year. The TX-UK bank uses the ACCA June 2026 to June 2027 examinable documents (Finance Act 2025, tax year 2026/27). Check the ACCA examinable documents before each new exam session and update the questions and `ratesNote` if rates change.
 - The app is not affiliated with ACCA. Questions are original practice material written in the style of the exam.
