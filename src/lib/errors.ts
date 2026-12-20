@@ -24,6 +24,15 @@ export function uiErrorMessage(error: unknown): string {
   if (/cannot ban your own/i.test(raw)) {
     return 'You cannot ban your own admin account.';
   }
+  if (/bucket not found/i.test(raw)) {
+    return 'The private study-books bucket was not found. Run supabase/schema.sql in your Supabase project, then try again.';
+  }
+  if (/exceeded the maximum allowed size|payload too large|file size limit|\b413\b/i.test(raw)) {
+    return 'The PDF is too large. The upload limit is 50 MB per file.';
+  }
+  if (/mime type|invalid_mime_type/i.test(raw)) {
+    return 'Only PDF files can be uploaded for study books.';
+  }
   if (/row-level security/i.test(raw)) {
     return 'This action is not allowed for your account. Ask a class admin if you think this is wrong.';
   }

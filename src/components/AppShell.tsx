@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   BarChart3,
+  BookOpen,
   BookOpenCheck,
   Cloud,
   HardDrive,
@@ -34,6 +35,13 @@ const NAV_ITEMS: NavItem[] = [
     shortLabel: 'Home',
     icon: Home,
     matches: (pathname) => pathname === '/',
+  },
+  {
+    href: '/study',
+    label: 'Study',
+    shortLabel: 'Study',
+    icon: BookOpen,
+    matches: (pathname) => pathname === '/study' || pathname.startsWith('/study/'),
   },
   {
     href: '/practice',

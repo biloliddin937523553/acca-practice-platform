@@ -4,6 +4,7 @@ import Link from 'next/link';
 import {
   ArrowRight,
   BarChart3,
+  BookOpen,
   BookOpenCheck,
   CheckCircle2,
   HardDrive,
@@ -92,6 +93,29 @@ export default function DashboardPage() {
           </div>
         </div>
       ) : null}
+
+      <div className="paper-quick-links" aria-label="Study and practice">
+        <Link href="/study" className="card paper-quick-link">
+          <span className="paper-quick-code">
+            <BookOpen size={18} aria-hidden="true" />
+          </span>
+          <span className="paper-quick-main">
+            <strong>Study Hub</strong>
+            <small>FR and TX study text chapters · FR book private to admin</small>
+          </span>
+          <ArrowRight size={17} aria-hidden="true" />
+        </Link>
+        <Link href="/practice" className="card paper-quick-link">
+          <span className="paper-quick-code paper-quick-code-alt">
+            <BookOpenCheck size={18} aria-hidden="true" />
+          </span>
+          <span className="paper-quick-main">
+            <strong>Practice questions</strong>
+            <small>91 FR questions · instant feedback · review list</small>
+          </span>
+          <ArrowRight size={17} aria-hidden="true" />
+        </Link>
+      </div>
 
       <section className="hero">
         <div className="hero-content">
