@@ -72,7 +72,8 @@ export default function ProfilePage() {
   }, [ready, user, displayName]);
 
   useEffect(() => {
-    void loadProfile();
+    const timer = window.setTimeout(() => void loadProfile(), 0);
+    return () => window.clearTimeout(timer);
   }, [loadProfile]);
 
   const handleFile = async (event: ChangeEvent<HTMLInputElement>) => {

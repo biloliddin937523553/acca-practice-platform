@@ -31,40 +31,46 @@ export function ProfileAvatar({
   const [resolved, setResolved] = useState<string | null>(avatarUrl ?? null);
 
   useEffect(() => {
-    if (avatarUrl) {
-      setResolved(avatarUrl);
-      return;
-    }
-    if (!userId) {
-      setResolved(null);
-      return;
-    }
-    if (avatarCache.has(userId)) {
-      setResolved(avatarCache.get(userId) ?? null);
-      return;
-    }
+    const timer = window.setTimeout(() => {
+      if (avatarUrl) {
+        setResolved(avatarUrl);
+        return;
+      }
+      if (!userId) {
+        setResolved(null);
+        return;
+      }
+      if (avatarCache.has(userId)) {
+        setResolved(avatarCache.get(userId) ?? null);
+        return;
+      }
 
-    let cancelled = false;
-    const supabase = getSupabaseClient();
-    if (!supabase) {
-      setResolved(null);
-      return;
-    }
+      let cancelled = false;
+      const supabase = getSupabaseClient();
+      if (!supabase) {
+        setResolved(null);
+        return;
+      }
 
-    void (async () => {
-      const { data } = await supabase
-        .from('profiles')
-        .select('avatar_url')
-        .eq('id', userId)
-        .maybeSingle();
-      const url = (data as { avatar_url?: string | null } | null)?.avatar_url ?? null;
-      avatarCache.set(userId, url);
-      if (!cancelled) setResolved(url);
-    })();
+      const innerTimer = window.setTimeout(async () => {
+        if (cancelled) return;
+        const { data } = await supabase
+          .from('profiles')
+          .select('avatar_url')
+          .eq('id', userId)
+          .maybeSingle();
+        const url = (data as { avatar_url?: string | null } | null)?.avatar_url ?? null;
+        avatarCache.set(userId, url);
+        if (!cancelled) setResolved(url);
+      }, 0);
 
-    return () => {
-      cancelled = true;
-    };
+      return () => {
+        cancelled = true;
+        window.clearTimeout(innerTimer);
+      };
+    }, 0);
+
+    return () => window.clearTimeout(timer);
   }, [avatarUrl, userId]);
 
   const name = displayName?.trim() || 'Student';

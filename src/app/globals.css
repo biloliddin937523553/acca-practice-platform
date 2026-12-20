@@ -3786,6 +3786,265 @@ code {
   background: var(--primary-soft);
 }
 
+/* --------------------------------------------------------------------------
+   Messages directory (Telegram-style contacts)
+   -------------------------------------------------------------------------- */
+
+.messages-page {
+  max-width: 700px;
+  margin: 0 auto;
+}
+
+.messages-search-card {
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
+}
+
+.messages-directory-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.messages-directory-item {
+  border-bottom: 1px solid var(--border);
+}
+
+.messages-directory-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 14px 16px;
+  text-align: left;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.messages-directory-row:hover {
+  background: var(--surface-soft);
+}
+
+.messages-directory-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+/* --------------------------------------------------------------------------
+   Direct message thread (Telegram-style bubbles)
+   -------------------------------------------------------------------------- */
+
+.dm-page {
+  max-width: 820px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - var(--shell-top, 0));
+}
+
+.dm-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  position: sticky;
+  top: 0;
+  z-index: 5;
+}
+
+.dm-identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.dm-avatar-wrapper {
+  position: relative;
+  display: inline-flex;
+}
+
+.dm-title {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.dm-status {
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+
+.dm-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+}
+
+.dm-message {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  max-width: 75%;
+}
+
+.dm-message.is-me {
+  align-self: flex-end;
+  flex-direction: row-reverse;
+}
+
+.dm-message.is-me .dm-message-body {
+  text-align: right;
+}
+
+.dm-message-body {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.dm-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 4px;
+  flex-wrap: wrap;
+}
+
+.dm-author {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+
+.dm-time {
+  font-size: 0.7rem;
+  color: var(--muted);
+}
+
+.dm-body {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+
+.dm-message.is-me .dm-body {
+  background: var(--primary-soft);
+  border-color: transparent;
+  color: var(--ink);
+}
+
+.dm-sticker {
+  width: 64px;
+  height: 64px;
+  border-radius: 12px;
+  object-fit: cover;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+}
+
+.dm-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.dm-input-area {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dm-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.dm-sticker-picker {
+  padding: 12px 16px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dm-picker-title {
+  margin: 0;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--ink-soft);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.dm-sticker-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 48px));
+  gap: 8px;
+}
+
+.dm-sticker-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: transparent;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+  font-size: 0.72rem;
+  color: var(--ink-soft);
+}
+
+.dm-sticker-btn:hover {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.dm-sticker-img {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+  display: block;
+}
+
+@media (max-width: 640px) {
+  .dm-message {
+    max-width: 85%;
+  }
+}
+
 .sidebar-profile-link {
   display: inline-flex;
   border-radius: 50%;
