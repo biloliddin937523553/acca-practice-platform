@@ -1078,6 +1078,17 @@ create table if not exists public.conversation_participants (
 );
 
 -- Direct messages: one row per message in a conversation.
+create table if not exists public.message_attachments (
+  id uuid primary key default gen_random_uuid(),
+  conversation_id uuid not null references public.conversations (id) on delete cascade,
+  sender_id uuid not null references auth.users (id) on delete cascade,
+  storage_path text not null,
+  file_name text not null,
+  mime_type text not null,
+  file_size integer not null check (file_size > 0),
+  created_at timestamptz not null default now()
+);
+
 create table if not exists public.direct_messages (
   id uuid primary key default gen_random_uuid(),
   conversation_id uuid not null references public.conversations (id) on delete cascade,
@@ -1091,18 +1102,6 @@ create table if not exists public.direct_messages (
 create index if not exists direct_messages_conversation_created_idx
   on public.direct_messages (conversation_id, created_at desc);
 create index if not exists direct_messages_sender_idx on public.direct_messages (sender_id);
-
--- Attachments (photos and files) uploaded with messages.
-create table if not exists public.message_attachments (
-  id uuid primary key default gen_random_uuid(),
-  conversation_id uuid not null references public.conversations (id) on delete cascade,
-  sender_id uuid not null references auth.users (id) on delete cascade,
-  storage_path text not null,
-  file_name text not null,
-  mime_type text not null,
-  file_size integer not null check (file_size > 0),
-  created_at timestamptz not null default now()
-);
 
 -- Read receipts: tracks which users have seen which messages.
 create table if not exists public.message_read_receipts (
