@@ -46,7 +46,7 @@ export const txAreaE: StudyChapter[] = [
                   'If the accounting period is shorter than 12 months, the corporation tax rates and limits are time-apportioned.',
                 ],
               },
-            },
+            ],
         },
         ],
       },
