@@ -142,6 +142,49 @@ create table if not exists public.study_books (
   updated_by uuid references auth.users (id) on delete set null
 );
 
+-- Study Hub: per-user confidence ratings, private notes, bookmarks and highlights.
+-- Each user can read and change only their own rows (see the RLS policies below).
+create table if not exists public.study_progress (
+  user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  paper_id text not null check (paper_id in ('fr', 'tx')),
+  section_id text not null,
+  confidence text check (confidence in ('high', 'medium', 'low')),
+  read_at timestamptz,
+  updated_at timestamptz not null default now(),
+  primary key (user_id, paper_id, section_id)
+);
+
+create table if not exists public.study_notes (
+  user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  paper_id text not null check (paper_id in ('fr', 'tx')),
+  section_id text not null,
+  body text not null default '' check (char_length(body) <= 4000),
+  updated_at timestamptz not null default now(),
+  primary key (user_id, paper_id, section_id)
+);
+
+create table if not exists public.study_bookmarks (
+  user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  paper_id text not null check (paper_id in ('fr', 'tx')),
+  section_id text not null,
+  created_at timestamptz not null default now(),
+  primary key (user_id, paper_id, section_id)
+);
+
+create table if not exists public.study_highlights (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  paper_id text not null check (paper_id in ('fr', 'tx')),
+  section_id text not null,
+  quote text not null check (char_length(trim(quote)) between 1 and 600),
+  created_at timestamptz not null default now()
+);
+
+create index if not exists study_progress_user_idx on public.study_progress (user_id);
+create index if not exists study_notes_user_idx on public.study_notes (user_id);
+create index if not exists study_bookmarks_user_idx on public.study_bookmarks (user_id);
+create index if not exists study_highlights_user_idx on public.study_highlights (user_id, created_at desc);
+
 -- ---------------------------------------------------------------------------
 -- Profile creation when a user signs up
 -- ---------------------------------------------------------------------------
@@ -507,6 +550,10 @@ revoke all on table public.attempt_answers from anon, authenticated;
 revoke all on table public.review_queue from anon, authenticated;
 revoke all on table public.messages from anon, authenticated;
 revoke all on table public.study_books from anon, authenticated;
+revoke all on table public.study_progress from anon, authenticated;
+revoke all on table public.study_notes from anon, authenticated;
+revoke all on table public.study_bookmarks from anon, authenticated;
+revoke all on table public.study_highlights from anon, authenticated;
 
 -- Profiles: users can read their profile, insert it once and change only display_name.
 -- Admins can read every profile. Role, banned and ban_reason are changed by SQL or the admin RPC only.
@@ -525,6 +572,10 @@ grant select, insert on table public.attempt_answers to authenticated;
 grant select, insert, update, delete on table public.review_queue to authenticated;
 grant select, insert, delete on table public.messages to authenticated;
 grant select, insert, update, delete on table public.study_books to authenticated;
+grant select, insert, update, delete on table public.study_progress to authenticated;
+grant select, insert, update, delete on table public.study_notes to authenticated;
+grant select, insert, update, delete on table public.study_bookmarks to authenticated;
+grant select, insert, update, delete on table public.study_highlights to authenticated;
 
 -- Profiles: read your own row and the rows of people in your class groups. Admins read all.
 drop policy if exists "profiles_select_self_or_classmates" on public.profiles;
@@ -707,6 +758,35 @@ create policy "study_books_admin_all"
   to authenticated
   using (public.is_admin())
   with check (public.is_admin());
+
+-- Study Hub data: private to the owner. Each signed-in user can read and change only their own rows.
+drop policy if exists "study_progress_own" on public.study_progress;
+create policy "study_progress_own"
+  on public.study_progress for all
+  to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
+
+drop policy if exists "study_notes_own" on public.study_notes;
+create policy "study_notes_own"
+  on public.study_notes for all
+  to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
+
+drop policy if exists "study_bookmarks_own" on public.study_bookmarks;
+create policy "study_bookmarks_own"
+  on public.study_bookmarks for all
+  to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
+
+drop policy if exists "study_highlights_own" on public.study_highlights;
+create policy "study_highlights_own"
+  on public.study_highlights for all
+  to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
 
 -- Study book files: only admins can read, upload, replace or delete objects in the private bucket.
 drop policy if exists "study_books_storage_admin_select" on storage.objects;
