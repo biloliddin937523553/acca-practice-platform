@@ -38,9 +38,9 @@ export const areaCQuestions: Question[] = [
     prompt: 'Which statement about capital gains tax for individuals is correct?',
     options: [
       'Death is not a disposal for capital gains tax, and beneficiaries acquire assets at their market value at the date of death.',
-      'Death is a disposal for capital gains tax and the estate pays tax on gains at 40%.',
-      'Gifts between spouses are treated as disposals at market value, so a gain may arise.',
-      'All capital gains of individuals are taxed at a single rate of 20%.',
+      'Death is a disposal for capital gains tax and the estate pays tax on the gains at the rate of 40%.',
+      'Gifts between spouses are treated as disposals at market value, so a gain may arise on the transfer.',
+      'All capital gains of individuals are taxed at a single rate of 20%, whatever their level of taxable income.',
     ],
     correctOption: 0,
     explanation:
@@ -91,9 +91,9 @@ export const areaCQuestions: Question[] = [
     prompt: 'Which statement about capital losses of an individual is correct?',
     options: [
       'A capital loss can be set against the individual\'s salary.',
-      'Losses of the current tax year are set against gains of the same year before deducting the annual exempt amount, and unused losses carry forward to future years.',
-      'The annual exempt amount must be used before any losses are deducted.',
-      'A capital loss can be carried back three years against earlier gains.',
+      'Losses of the current year are set against gains of the same year before the annual exempt amount, and unused losses carry forward.',
+      'The annual exempt amount must be used before any losses are deducted from the gains of the same tax year.',
+      'A capital loss can be carried back three years against gains made in earlier tax years.',
     ],
     correctOption: 1,
     explanation:
@@ -127,10 +127,10 @@ export const areaCQuestions: Question[] = [
     standard: 'Chattels and wasting assets',
     prompt: 'Which statement about chattels and wasting assets is correct?',
     options: [
-      'All chattels are exempt from capital gains tax.',
-      'Chattels sold for £6,000 or less are exempt from capital gains tax, and wasting chattels such as plant and machinery are exempt.',
-      'A wasting asset always produces a chargeable gain.',
-      'A chattel sold for £10,000 always produces a gain on the full proceeds less cost.',
+      'All chattels are exempt from capital gains tax, whatever amount they are sold for.',
+      'Chattels sold for £6,000 or less are exempt, and wasting chattels such as plant and machinery are exempt.',
+      'A wasting asset always produces a chargeable gain, because its value falls over time.',
+      'A chattel sold for £10,000 always produces a gain on the full proceeds less its original cost.',
     ],
     correctOption: 1,
     explanation:
@@ -164,10 +164,10 @@ export const areaCQuestions: Question[] = [
     standard: 'Wasting assets',
     prompt: 'Which of the following disposals is exempt from capital gains tax because the asset is a wasting chattel?',
     options: [
-      'A freehold office building held for 30 years',
+      'A freehold office building that has been held for 30 years and is now sold',
       'A machine used in a business with an expected useful life of 10 years',
-      'Shares in a trading company',
-      'A painting held for 60 years',
+      'Shares in a trading company that have been held for 10 years and are now sold',
+      'A painting that has been held for 60 years and is now sold at auction',
     ],
     correctOption: 1,
     explanation:
@@ -286,10 +286,10 @@ export const areaCQuestions: Question[] = [
     standard: 'Rollover relief',
     prompt: 'Which statement about rollover relief (replacement of business assets) is correct?',
     options: [
-      'It exempts the gain permanently if the proceeds are reinvested in any asset.',
-      'It defers the gain where the proceeds are reinvested in qualifying replacement business assets acquired between 12 months before and 3 years after the disposal.',
-      'It is only available for disposals of shares in quoted companies.',
-      'It applies automatically to gifts of private residential property.',
+      'It exempts the gain permanently if the proceeds are reinvested in any asset within three years of disposal.',
+      'It defers the gain when the proceeds are reinvested in qualifying business assets acquired from 12 months before to 3 years after disposal.',
+      'It is only available for disposals of shares in companies quoted on a recognised stock exchange.',
+      'It applies automatically to gifts of private residential property and other non-business assets.',
     ],
     correctOption: 1,
     explanation:
