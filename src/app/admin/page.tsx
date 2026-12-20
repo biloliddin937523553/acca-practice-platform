@@ -6,6 +6,7 @@ import {
   ArrowLeft,
   Check,
   Clock,
+  KeyRound,
   MessageCircle,
   RefreshCw,
   Save,
@@ -23,6 +24,7 @@ import { formatDateTime } from '@/lib/attempts';
 import { uiErrorMessage } from '@/lib/errors';
 import { DEFAULT_CLASS_RULES, MAX_RULES_LENGTH } from '@/lib/classRules';
 import { getSupabaseClient } from '@/lib/supabase/client';
+import './admin-accounts.css';
 
 interface AdminProfileRow {
   id: string;
@@ -31,6 +33,15 @@ interface AdminProfileRow {
   role: string | null;
   banned: boolean | null;
   ban_reason: string | null;
+  created_at?: string | null;
+}
+
+type AccountSort = 'newest' | 'oldest' | 'name' | 'activity';
+
+function timeValue(iso: string | null | undefined): number {
+  if (!iso) return 0;
+  const time = new Date(iso).getTime();
+  return Number.isNaN(time) ? 0 : time;
 }
 
 interface AdminGroupRow {
@@ -74,8 +85,11 @@ export default function AdminPage() {
   const [groups, setGroups] = useState<AdminGroupRow[]>([]);
   const [members, setMembers] = useState<AdminMemberRow[]>([]);
   const [messages, setMessages] = useState<AdminMessageRow[]>([]);
+  const [lastActivity, setLastActivity] = useState<Record<string, string | null>>({});
   const [groupDrafts, setGroupDrafts] = useState<Record<string, string>>({});
   const [messageFilter, setMessageFilter] = useState<string>('all');
+  const [accountQuery, setAccountQuery] = useState('');
+  const [accountSort, setAccountSort] = useState<AccountSort>('newest');
 
   const profileById = useMemo(() => {
     const map = new Map<string, AdminProfileRow>();
@@ -89,6 +103,26 @@ export default function AdminPage() {
     return map;
   }, [groups]);
 
+  const visibleAccounts = useMemo(() => {
+    const query = accountQuery.trim().toLowerCase();
+    const list = profiles.filter((profile) => {
+      if (!query) return true;
+      const name = (profile.display_name ?? '').toLowerCase();
+      const email = (profile.email ?? '').toLowerCase();
+      return name.includes(query) || email.includes(query);
+    });
+    return [...list].sort((a, b) => {
+      if (accountSort === 'name') return displayNameOf(a).localeCompare(displayNameOf(b));
+      if (accountSort === 'activity') {
+        return timeValue(lastActivity[b.id]) - timeValue(lastActivity[a.id]);
+      }
+      if (accountSort === 'oldest') {
+        return timeValue(a.created_at) - timeValue(b.created_at);
+      }
+      return timeValue(b.created_at) - timeValue(a.created_at);
+    });
+  }, [accountQuery, accountSort, lastActivity, profiles]);
+
   const loadData = useCallback(async () => {
     const supabase = getSupabaseClient();
     if (!supabase || !user) return;
@@ -96,12 +130,15 @@ export default function AdminPage() {
     setLoading(true);
     setLoadError(null);
 
+    // Last activity comes from an optional admin function. Ignore it if the schema has not been re-run yet.
+    const activityPromise = supabase.rpc('admin_list_accounts');
+
     const [rulesResult, profilesResult, groupsResult, membersResult, messagesResult] =
       await Promise.all([
         supabase.from('class_rules').select('body, updated_at').eq('id', 1).maybeSingle(),
         supabase
           .from('profiles')
-          .select('id, display_name, email, role, banned, ban_reason')
+          .select('id, display_name, email, role, banned, ban_reason, created_at')
           .order('display_name', { ascending: true }),
         supabase
           .from('class_groups')
@@ -134,10 +171,22 @@ export default function AdminPage() {
     const loadedMessages = (messagesResult.data ?? []) as AdminMessageRow[];
     const rulesBody = (rulesResult.data?.body as string | undefined)?.trim();
 
+    const activityResult = await activityPromise;
+    const activityMap: Record<string, string | null> = {};
+    if (!activityResult.error) {
+      for (const row of (activityResult.data ?? []) as {
+        id: string;
+        last_activity_at: string | null;
+      }[]) {
+        activityMap[row.id] = row.last_activity_at ?? null;
+      }
+    }
+
     setProfiles(loadedProfiles);
     setGroups(loadedGroups);
     setMembers(loadedMembers);
     setMessages(loadedMessages);
+    setLastActivity(activityMap);
     setRulesDraft(rulesBody || DEFAULT_CLASS_RULES);
     setRulesUpdatedAt((rulesResult.data?.updated_at as string | undefined) ?? null);
 
@@ -261,6 +310,31 @@ export default function AdminPage() {
     if (error) throw error;
     setMessages((previous) => previous.filter((item) => item.id !== message.id));
     setNotice('Message deleted.');
+  };
+
+  const sendPasswordReset = async (target: AdminProfileRow) => {
+    const targetEmail = target.email?.trim();
+    if (!targetEmail) {
+      throw new Error('This account has no email address on file.');
+    }
+    const name = displayNameOf(target);
+    if (
+      typeof window !== 'undefined' &&
+      !window.confirm(
+        `Send a password reset email to ${targetEmail}? ${name} can use the link in the email to set a new password.`,
+      )
+    ) {
+      return;
+    }
+    const supabase = getSupabaseClient();
+    if (!supabase) return;
+    const { error } = await supabase.auth.resetPasswordForEmail(targetEmail, {
+      redirectTo: `${window.location.origin}/reset-password`,
+    });
+    if (error) throw error;
+    setNotice(
+      `Password reset email sent to ${targetEmail}. Ask ${name} to check their inbox and spam folder.`,
+    );
   };
 
   const setBan = async (target: AdminProfileRow, banned: boolean) => {
@@ -405,8 +479,9 @@ export default function AdminPage() {
           <p className="eyebrow">Class admin</p>
           <h1 className="page-title">Admin area</h1>
           <p className="page-subtitle">
-            Set class rules, manage class groups, read and delete messages from every user, and ban
-            or unban accounts. Changes apply for everyone in the cloud database.
+            See every registered account, send password reset emails, set class rules, manage class
+            groups, read and delete messages from every user, and ban or unban accounts. Changes
+            apply for everyone in the cloud database.
           </p>
         </div>
         <button
@@ -492,6 +567,127 @@ export default function AdminPage() {
         </div>
       ) : (
         <>
+          <section className="card admin-section" aria-label="All accounts">
+            <div className="admin-section-head">
+              <div>
+                <h2>All accounts</h2>
+                <p>
+                  Every registered account with its name, email, registration date, role, banned
+                  status and last activity. Search by name or email, and sort the list.
+                </p>
+              </div>
+              <span className="chip chip-soft">
+                <Users size={14} aria-hidden="true" />
+                {profiles.length} account{profiles.length === 1 ? '' : 's'}
+              </span>
+            </div>
+
+            <div className="admin-account-note">
+              <ShieldCheck size={17} aria-hidden="true" />
+              <span>
+                Passwords cannot be viewed for security. Supabase stores every password in a
+                hashed (scrambled) form, and no one can read it, not even an admin. If a user
+                forgets their password, use <strong>Send password reset</strong> to email them a
+                link to set a new one.
+              </span>
+            </div>
+
+            <div className="admin-filter-row admin-accounts-tools">
+              <label className="sr-only" htmlFor="account-search">
+                Search accounts
+              </label>
+              <input
+                id="account-search"
+                className="input admin-account-search"
+                type="search"
+                placeholder="Search by name or email"
+                value={accountQuery}
+                onChange={(event) => setAccountQuery(event.target.value)}
+              />
+              <label htmlFor="account-sort">Sort by</label>
+              <select
+                id="account-sort"
+                className="input admin-select"
+                value={accountSort}
+                onChange={(event) => setAccountSort(event.target.value as AccountSort)}
+              >
+                <option value="newest">Newest registration</option>
+                <option value="oldest">Oldest registration</option>
+                <option value="name">Name (A-Z)</option>
+                <option value="activity">Last activity</option>
+              </select>
+              {accountQuery ? (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setAccountQuery('')}
+                >
+                  Clear search
+                </button>
+              ) : null}
+            </div>
+
+            {visibleAccounts.length === 0 ? (
+              <div className="admin-empty-inline">
+                {profiles.length === 0
+                  ? 'No accounts have registered yet.'
+                  : 'No accounts match your search.'}
+              </div>
+            ) : (
+              <ul className="admin-member-list">
+                {visibleAccounts.map((profile) => {
+                  const activity = lastActivity[profile.id];
+                  const resetKey = `reset-${profile.id}`;
+                  return (
+                    <li key={profile.id} className="admin-member-row">
+                      <span className="admin-member-main">
+                        <span className="admin-member-name">
+                          {displayNameOf(profile)}
+                          {profile.id === user.id ? <span className="you-chip">You</span> : null}
+                          <span className={profile.role === 'admin' ? 'chip chip-soft' : 'chip'}>
+                            {profile.role === 'admin' ? 'Admin' : 'User'}
+                          </span>
+                          {profile.banned ? <span className="chip chip-bad">Banned</span> : null}
+                        </span>
+                        <span className="admin-member-email">
+                          {profile.email ?? 'No email on file'}
+                        </span>
+                        <span className="admin-account-meta">
+                          <span>
+                            Joined {profile.created_at ? formatDateTime(profile.created_at) : 'unknown'}
+                          </span>
+                          <span>
+                            Last active {activity ? formatDateTime(activity) : 'unknown'}
+                          </span>
+                          <span>Password hidden</span>
+                        </span>
+                      </span>
+                      <span className="admin-row-actions">
+                        {renderBanButton(profile, 'account')}
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() =>
+                            void runAction(resetKey, () => sendPasswordReset(profile))
+                          }
+                          disabled={busyKey === resetKey || !profile.email}
+                          title={
+                            profile.email
+                              ? `Send a password reset email to ${profile.email}`
+                              : 'This account has no email address'
+                          }
+                        >
+                          <KeyRound size={15} aria-hidden="true" />
+                          {busyKey === resetKey ? 'Sending…' : 'Send password reset'}
+                        </button>
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+
           <section className="card admin-section" aria-label="Class rules">
             <div className="admin-section-head">
               <div>
