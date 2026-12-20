@@ -140,10 +140,10 @@ export const areaBQuestions: Question[] = [
     standard: 'Exempt employment benefits',
     prompt: 'Which of the following is exempt from income tax as an employment benefit?',
     options: [
-      'Private medical insurance paid by the employer',
+      'Private medical insurance paid by the employer for the employee and their family',
       'An employer\'s contribution to a registered occupational pension scheme',
-      'A company car available for private use',
-      'An interest-free loan of £20,000 from the employer',
+      'A company car available for private use, including fuel for private journeys',
+      'An interest-free loan of £20,000 from the employer to help with a house purchase',
     ],
     correctOption: 1,
     explanation:
@@ -177,10 +177,10 @@ export const areaBQuestions: Question[] = [
     standard: 'Basis period rules',
     prompt: 'A sole trader prepares accounts to 30 June each year. Which period of account forms the basis period for the tax year 2026/27?',
     options: [
-      'The year ended 30 June 2026 only',
-      'The year ended 30 June 2027 only',
-      'The year ended 30 June 2026 plus the period from 1 July 2026 to 5 April 2027 (based on the accounts to 30 June 2027)',
-      'The six months from 6 April 2026 to 5 October 2026',
+      'The year ended 30 June 2026 only, because it ends in the tax year 2026/27',
+      'The year ended 30 June 2027 only, because it is the first period ending after 5 April 2027',
+      'The year ended 30 June 2026 plus 1 July 2026 to 5 April 2027 (based on the accounts to 30 June 2027)',
+      'The six months from 6 April 2026 to 5 October 2026, the normal basis period for a new business',
     ],
     correctOption: 2,
     explanation:
