@@ -49,10 +49,10 @@ export const consolidatedStatementsQuestions: Question[] = [
     prompt:
       'During 20X5, a subsidiary sold goods to its parent for $100,000, making a profit of $20,000. At the year end, 25% of these goods are still held by the parent. Non-controlling interest is measured at its proportionate share of net assets. Which statement is correct?',
     options: [
-      'The unrealised profit is $20,000 and it is deducted from the parent\'s retained earnings only.',
-      'The unrealised profit is $5,000 and it is deducted from the subsidiary\'s post-acquisition profits, so both the parent\'s share and the non-controlling interest are reduced.',
-      'The unrealised profit is $5,000 and it is added back to consolidated retained earnings.',
-      'No adjustment is needed because the transaction is between companies in the same group.',
+      'The unrealised profit is $20,000 and it is deducted from the parent\'s retained earnings, with no effect on NCI.',
+      'The unrealised profit is $5,000 and it is deducted from the subsidiary\'s post-acquisition profits, so both the parent\'s share and NCI are reduced.',
+      'The unrealised profit is $5,000 and it is added back to consolidated retained earnings as an intra-group adjustment.',
+      'No adjustment is needed because the transaction is between companies in the same group and is at arm\'s length.',
     ],
     correctOption: 1,
     explanation:
@@ -90,10 +90,10 @@ export const consolidatedStatementsQuestions: Question[] = [
     standard: 'IAS 28',
     prompt: 'Which statement about accounting for an associate under IAS 28 is correct?',
     options: [
-      'The investment is always measured at fair value through profit or loss.',
-      'The equity method starts with the investment at cost and adjusts it for the group\'s share of post-acquisition profits or losses and other comprehensive income.',
-      'Dividends received from the associate are recognised as income in the group\'s profit or loss.',
-      'An associate is always a subsidiary in which the group holds more than 50% of the equity.',
+      'The investment is measured at fair value through profit or loss at each reporting date, with gains in profit or loss.',
+      'The equity method starts at cost and adjusts for the group\'s share of post-acquisition profits or losses and other comprehensive income.',
+      'Dividends received from the associate are recognised as income in the group\'s consolidated profit or loss for the year.',
+      'An associate is an entity in which the group holds more than 50% of the equity and therefore controls its financial policies.',
     ],
     correctOption: 1,
     explanation:
@@ -148,10 +148,10 @@ export const consolidatedStatementsQuestions: Question[] = [
     standard: 'IFRS 10',
     prompt: 'How should dividends paid by a subsidiary to its non-controlling shareholders be treated in the consolidated financial statements?',
     options: [
-      'As an operating expense in consolidated profit or loss.',
-      'As a finance cost in consolidated profit or loss.',
+      'As an operating expense in consolidated profit or loss, within administrative expenses for the year.',
+      'As a finance cost in consolidated profit or loss, alongside interest payable to other lenders.',
       'As a distribution to owners, recorded in the statement of changes in equity and reducing the non-controlling interest.',
-      'As a reduction of goodwill.',
+      'As a direct reduction of the goodwill recognised on the acquisition of the subsidiary.',
     ],
     correctOption: 2,
     explanation:
@@ -189,10 +189,10 @@ export const consolidatedStatementsQuestions: Question[] = [
     standard: 'IFRS 3',
     prompt: 'Which statement about a business combination achieved in stages (a step acquisition) is correct under IFRS 3?',
     options: [
-      'The previously held equity interest is left at its original cost in the consolidated financial statements.',
-      'The previously held equity interest is remeasured to fair value at the date control is obtained, and any resulting gain or loss is recognised in profit or loss.',
-      'Any gain or loss on remeasuring the previously held interest is recognised in other comprehensive income.',
-      'Goodwill is calculated using only the consideration paid for the additional shares.',
+      'The previously held equity interest is left at its original cost in the consolidated financial statements and is not remeasured.',
+      'The previously held interest is remeasured to fair value when control is obtained, and any resulting gain or loss is recognised in profit or loss.',
+      'Any gain or loss on remeasuring the previously held interest is recognised in other comprehensive income, not in profit or loss.',
+      'Goodwill is calculated using only the consideration paid for the additional shares acquired on the date control is obtained.',
     ],
     correctOption: 1,
     explanation:
@@ -223,10 +223,10 @@ export const consolidatedStatementsQuestions: Question[] = [
     standard: 'IFRS 10 / IAS 36',
     prompt: 'When non-controlling interest is measured at fair value at acquisition, how is a goodwill impairment loss allocated between the parent and non-controlling interest?',
     options: [
-      'Entirely to the parent.',
-      'Entirely to the non-controlling interest.',
-      'Between the parent and the non-controlling interest on the same basis as profit or loss, so NCI bears its share of the goodwill impairment.',
-      'It is not recognised in the consolidated financial statements.',
+      'Entirely to the parent, because the parent controls the subsidiary and consolidates its results.',
+      'Entirely to the non-controlling interest, because it bears the risk of the subsidiary\'s net assets.',
+      'Between the parent and NCI on the same basis as profit or loss, so NCI bears its share of the goodwill impairment.',
+      'It is not recognised in the consolidated financial statements because goodwill is not tested for impairment.',
     ],
     correctOption: 2,
     explanation:

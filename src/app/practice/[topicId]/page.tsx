@@ -32,7 +32,7 @@ export default function PracticeTopicPage() {
   }
 
   const taxYearNote = paper.taxYear ? `Tax year ${paper.taxYear} · ` : '';
-  const subtitle = `${questions.length} questions · ${taxYearNote}instant feedback · score saved when you finish`;
+  const subtitle = `${questions.length} questions · ${taxYearNote}instant feedback · every answer saved as you go`;
 
   return (
     <StudySession

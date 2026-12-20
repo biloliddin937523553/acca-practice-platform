@@ -263,10 +263,10 @@ export const areaFQuestions: Question[] = [
     standard: 'Annual accounting',
     prompt: 'Which statement about the VAT annual accounting scheme is correct?',
     options: [
-      'It is available to businesses with taxable turnover up to £1,350,000, which make nine interim payments and one balancing payment with an annual VAT return.',
-      'It allows a business to ignore VAT on all sales below £90,000.',
-      'It requires a business to submit 12 VAT returns each year.',
-      'It is only available to businesses with taxable turnover above £1,500,000.',
+      'Businesses with taxable turnover up to £1,350,000 make nine interim payments and one balancing payment with one annual return.',
+      'It allows a business to ignore VAT on all sales below £90,000 and to submit one return each year.',
+      'It requires a business to submit 12 VAT returns each year with payments on account by direct debit.',
+      'It is only available to businesses with taxable turnover above £1,500,000 that are registered for VAT.',
     ],
     correctOption: 0,
     explanation:

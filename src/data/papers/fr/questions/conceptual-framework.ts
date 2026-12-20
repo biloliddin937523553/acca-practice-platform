@@ -12,10 +12,10 @@ export const conceptualFrameworkQuestions: Question[] = [
     standard: 'Conceptual Framework',
     prompt: 'What is the main objective of general purpose financial reporting under the Conceptual Framework?',
     options: [
-      'To provide financial information about the reporting entity that is useful to existing and potential investors, lenders and other creditors in making decisions about providing resources to the entity.',
-      'To report the exact market value of every asset and liability at the reporting date.',
-      'To help management prepare the entity\'s tax return and dividend policy.',
-      'To guarantee that the entity will continue in operation for at least twelve months.',
+      'To provide useful financial information about the reporting entity to existing and potential investors, lenders and other creditors for decisions about providing resources.',
+      'To report the current market value of every asset and liability at the reporting date, so users can judge the net worth of the entity.',
+      'To help management prepare the tax return and dividend policy, and show the profit available for distribution to shareholders.',
+      'To guarantee that the entity will continue in operation for at least the next twelve months, even if trading conditions get worse.',
     ],
     correctOption: 0,
     explanation:
@@ -58,10 +58,10 @@ export const conceptualFrameworkQuestions: Question[] = [
     standard: 'Conceptual Framework',
     prompt: 'Which statement best describes materiality under the Conceptual Framework?',
     options: [
-      'Information is material only if it is more than 5% of reported profit.',
+      'Information is material only when its value is more than 5% of reported profit or total assets.',
       'Information is material if omitting, misstating or obscuring it could reasonably be expected to influence the decisions of primary users.',
-      'Materiality is the same threshold for every reporting entity.',
-      'Information is material only if it affects the current year\'s cash flows.',
+      'Materiality uses the same percentage threshold for every reporting entity and every accounting period.',
+      'Information is material only if it changes the amount or timing of the current year\'s cash flows.',
     ],
     correctOption: 1,
     explanation:
@@ -92,10 +92,10 @@ export const conceptualFrameworkQuestions: Question[] = [
     standard: 'Conceptual Framework',
     prompt: 'Which statement describes the going concern assumption?',
     options: [
-      'The entity will continue in operation for the foreseeable future, with neither the intention nor the need to liquidate or cease trading.',
-      'The entity has sufficient cash to pay all liabilities that fall due in the next 30 days.',
-      'The entity will make a profit in every future reporting period.',
-      'The entity\'s assets will always be sold for more than their carrying amount.',
+      'The entity will continue in operation for the foreseeable future, without the intention or need to liquidate or cease trading.',
+      'The entity has enough cash and liquid funds to pay every liability that falls due in the next twelve months.',
+      'The entity expects to report a profit in each future reporting period and to increase its dividend each year.',
+      'The entity\'s assets will be sold for at least their carrying amount when the business is eventually wound up.',
     ],
     correctOption: 0,
     explanation:
@@ -143,10 +143,10 @@ export const conceptualFrameworkQuestions: Question[] = [
     standard: 'Conceptual Framework',
     prompt: 'Which statement best defines an expense under the Conceptual Framework?',
     options: [
-      'Decreases in economic benefits during the accounting period in the form of outflows or depletions of assets or incurrences of liabilities that result in decreases in equity, other than those relating to distributions to equity participants.',
-      'Any payment of cash made during the accounting period, including the repayment of a bank loan.',
-      'A decrease in an asset that is always presented in other comprehensive income.',
-      'The cost of inventory purchased during the period, regardless of whether it has been sold.',
+      'Decreases in economic benefits in the form of outflows or depletions of assets or incurrences of liabilities that reduce equity, other than distributions to owners.',
+      'Any payment of cash made during the accounting period, including the repayment of a bank loan and the purchase of inventory.',
+      'A decrease in an asset that is always presented in other comprehensive income instead of in profit or loss for the period.',
+      'The cost of inventory purchased during the period, regardless of whether it has been sold or remains in closing inventory.',
     ],
     correctOption: 0,
     explanation:
@@ -160,10 +160,10 @@ export const conceptualFrameworkQuestions: Question[] = [
     standard: 'Conceptual Framework',
     prompt: 'Under the Conceptual Framework, when should an asset or liability be recognised in the financial statements?',
     options: [
-      'When recognition provides users with useful information: the item is relevant and its recognition is a faithful representation of the asset or liability and of any resulting income, expenses or changes in equity.',
-      'Only when the item is both probable and can be measured with certainty.',
-      'Only when the entity has legal ownership and the item has been paid for in cash.',
-      'Only when the item is prudently measured at the lowest possible amount.',
+      'When recognition gives users useful information: the item is relevant and its recognition is a faithful representation of the asset or liability.',
+      'Only when the item is both probable and can be measured with complete certainty at the reporting date.',
+      'Only when the entity has legal ownership of the item and has already paid for it in cash or cash equivalents.',
+      'Only when the item can be measured prudently at the lowest possible amount, so that profits are not overstated.',
     ],
     correctOption: 0,
     explanation:
@@ -218,10 +218,10 @@ export const conceptualFrameworkQuestions: Question[] = [
     standard: 'Conceptual Framework',
     prompt: 'Which statement about income is correct under the Conceptual Framework?',
     options: [
-      'Income includes only revenue from contracts with customers.',
-      'Income is increases in economic benefits during the accounting period that result in increases in equity, other than contributions from equity holders, and includes both revenue and gains.',
-      'Gains are never recognised in profit or loss.',
-      'Income is recognised only when cash has been received.',
+      'Income includes only revenue from contracts with customers and excludes all gains and other increases in equity.',
+      'Increases in economic benefits during the period that increase equity, other than contributions from equity holders, including both revenue and gains.',
+      'Gains are never recognised in profit or loss and are always taken directly to other comprehensive income.',
+      'Income is recognised only when cash has been received from the customer or other counterparty.',
     ],
     correctOption: 1,
     explanation:
@@ -236,9 +236,9 @@ export const conceptualFrameworkQuestions: Question[] = [
     prompt: 'When an entity loses control of a recognised asset, what does the Conceptual Framework say the entity should do?',
     options: [
       'Derecognise the asset and recognise any resulting income or expense in profit or loss, unless a Standard requires otherwise.',
-      'Keep the asset on the statement of financial position at its original cost.',
-      'Transfer the carrying amount of the asset directly to other comprehensive income.',
-      'Derecognise the asset but never recognise a gain or loss.',
+      'Keep the asset on the statement of financial position at cost until it is physically sold or scrapped.',
+      'Transfer the carrying amount of the asset directly to other comprehensive income without any effect on profit.',
+      'Derecognise the asset, but do not recognise any gain or loss on the disposal or loss of control.',
     ],
     correctOption: 0,
     explanation:

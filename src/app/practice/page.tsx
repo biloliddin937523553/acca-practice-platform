@@ -5,7 +5,6 @@ import { Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import {
   ArrowRight,
-  Clock3,
   Compass,
   FileText,
   GitMerge,
@@ -15,6 +14,7 @@ import {
   Timer,
 } from 'lucide-react';
 import { LoadingState } from '@/components/LoadingState';
+import { LocalModeBanner } from '@/components/LocalModeBanner';
 import { PaperTabs } from '@/components/PaperTabs';
 import { useProgress } from '@/components/ProgressProvider';
 import { paperProgress } from '@/lib/attempts';
@@ -41,8 +41,8 @@ const TOPIC_ICONS: Record<string, typeof Compass> = {
 };
 
 function PracticeIndex({ paper }: { paper: Paper }) {
-  const { attempts, supabaseEnabled, dataSource } = useProgress();
-  const progress = paperProgress(paper, attempts);
+  const { attempts, supabaseEnabled, dataSource, questionProgress } = useProgress();
+  const progress = paperProgress(paper, attempts, questionProgress);
   const progressByTopic = new Map(progress.topics.map((item) => [item.topicId, item]));
 
   return (
@@ -81,17 +81,8 @@ function PracticeIndex({ paper }: { paper: Paper }) {
         </div>
       ) : null}
 
-      {dataSource === 'local' && supabaseEnabled ? (
-        <div className="banner banner-info">
-          <Clock3 size={19} aria-hidden="true" />
-          <div className="banner-body">
-            <strong>You are practising in local mode.</strong>
-            <span>Sign in to save your scores to your account and join a class group.</span>
-          </div>
-          <Link href="/login" className="btn btn-secondary btn-sm">
-            Sign in
-          </Link>
-        </div>
+      {dataSource === 'local' ? (
+        <LocalModeBanner supabaseEnabled={supabaseEnabled} variant="practice" />
       ) : null}
 
       <div className="topic-grid">
@@ -169,8 +160,9 @@ function PracticeIndex({ paper }: { paper: Paper }) {
           <h3>How practice works</h3>
           <p>
             Select an answer or type a number, then check it. The correct answer and explanation
-            appear straight away. A session is saved in your score history when you finish the last
-            question. Any question you miss is added to your review list automatically.
+            appear straight away. Every answer is saved as you go, so you can leave and continue
+            later. A missed question, or one marked “Guessed / not sure”, goes to your review list
+            automatically.
           </p>
         </div>
       </div>

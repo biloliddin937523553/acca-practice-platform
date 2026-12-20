@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
+import { useEffect, useState } from 'react';
 import {
   BarChart3,
   BookOpen,
@@ -12,11 +13,13 @@ import {
   LogIn,
   LogOut,
   MessageCircle,
+  MoreHorizontal,
   RotateCcw,
   Settings,
   ShieldCheck,
   Timer,
   Users,
+  X,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Brand } from '@/components/Brand';
@@ -53,13 +56,6 @@ const NAV_ITEMS: NavItem[] = [
     matches: (pathname) => pathname === '/practice' || pathname.startsWith('/practice/'),
   },
   {
-    href: '/mock',
-    label: 'Mock exam',
-    shortLabel: 'Mock',
-    icon: Timer,
-    matches: (pathname) => pathname === '/mock' || pathname.startsWith('/mock/'),
-  },
-  {
     href: '/review',
     label: 'Review list',
     shortLabel: 'Review',
@@ -72,6 +68,13 @@ const NAV_ITEMS: NavItem[] = [
     shortLabel: 'History',
     icon: BarChart3,
     matches: (pathname) => pathname === '/history' || pathname.startsWith('/attempts/'),
+  },
+  {
+    href: '/mock',
+    label: 'Mock exam',
+    shortLabel: 'Mock',
+    icon: Timer,
+    matches: (pathname) => pathname === '/mock' || pathname.startsWith('/mock/'),
   },
   {
     href: '/class',
@@ -97,6 +100,12 @@ const ADMIN_NAV_ITEM: NavItem = {
   matches: (pathname) => pathname === '/admin',
 };
 
+/** Four main items stay in the mobile bottom bar; the rest are under "More". */
+const BOTTOM_MAIN_ITEMS = NAV_ITEMS.filter((item) =>
+  ['/', '/study', '/practice', '/review'].includes(item.href),
+);
+const MORE_ITEMS = NAV_ITEMS.filter((item) => !BOTTOM_MAIN_ITEMS.includes(item));
+
 function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return 'S';
@@ -108,6 +117,20 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname() ?? '/';
   const router = useRouter();
   const { user, email, displayName, avatarUrl, dataSource, isAdmin, signOut } = useProgress();
+  const [moreOpen, setMoreOpen] = useState(false);
+
+  // Hide the bottom bar in the question flow so it never covers "Check answer".
+  const inQuestionFlow =
+    /^\/practice\/[^/]+$/.test(pathname) || pathname.startsWith('/review/session');
+
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMoreOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [moreOpen]);
 
   if (pathname === '/login' || pathname === '/reset-password') {
     return <>{children}</>;
@@ -115,6 +138,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const handleSignOut = async () => {
     await signOut();
+    setMoreOpen(false);
     router.push('/');
   };
 
@@ -195,8 +219,8 @@ export function AppShell({ children }: { children: ReactNode }) {
               {user ? (
                 <span className="avatar avatar-sm">{initials(displayName)}</span>
               ) : (
-                <span className="mobile-signin">
-                  <LogIn size={16} aria-hidden="true" /> Sign in
+                <span className="mobile-signin mobile-signin-icon" aria-hidden="true">
+                  <LogIn size={17} />
                 </span>
               )}
             </Link>
@@ -205,8 +229,11 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         <main className="page-container">{children}</main>
 
-        <nav className="bottom-nav" aria-label="Mobile navigation">
-          {NAV_ITEMS.map((item) => {
+        <nav
+          className={`bottom-nav ${inQuestionFlow ? 'bottom-nav-hidden' : ''}`}
+          aria-label="Mobile navigation"
+        >
+          {BOTTOM_MAIN_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = item.matches(pathname);
             return (
@@ -221,7 +248,81 @@ export function AppShell({ children }: { children: ReactNode }) {
               </Link>
             );
           })}
+          <button
+            type="button"
+            className={`bottom-nav-link bottom-nav-more ${moreOpen ? 'active' : ''}`}
+            onClick={() => setMoreOpen(true)}
+            aria-haspopup="dialog"
+            aria-expanded={moreOpen}
+          >
+            <MoreHorizontal size={20} strokeWidth={2} aria-hidden="true" />
+            <span>More</span>
+          </button>
         </nav>
+
+        {moreOpen ? (
+          <div
+            className="more-sheet-backdrop"
+            role="presentation"
+            onClick={() => setMoreOpen(false)}
+          >
+            <div
+              className="more-sheet"
+              role="dialog"
+              aria-modal="true"
+              aria-label="More navigation"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <div className="more-sheet-head">
+                <strong>More</strong>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setMoreOpen(false)}
+                  aria-label="Close menu"
+                >
+                  <X size={17} aria-hidden="true" />
+                </button>
+              </div>
+              <div className="more-sheet-list">
+                {(isAdmin ? [...MORE_ITEMS, ADMIN_NAV_ITEM] : MORE_ITEMS).map((item) => {
+                  const Icon = item.icon;
+                  const active = item.matches(pathname);
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      className={`more-sheet-link ${active ? 'active' : ''}`}
+                      onClick={() => setMoreOpen(false)}
+                    >
+                      <Icon size={18} aria-hidden="true" />
+                      <span>{item.label}</span>
+                    </Link>
+                  );
+                })}
+                {user ? (
+                  <button
+                    type="button"
+                    className="more-sheet-link"
+                    onClick={() => void handleSignOut()}
+                  >
+                    <LogOut size={18} aria-hidden="true" />
+                    <span>Sign out</span>
+                  </button>
+                ) : (
+                  <Link
+                    href="/login"
+                    className="more-sheet-link"
+                    onClick={() => setMoreOpen(false)}
+                  >
+                    <LogIn size={18} aria-hidden="true" />
+                    <span>Sign in or create account</span>
+                  </Link>
+                )}
+              </div>
+            </div>
+          </div>
+        ) : null}
       </div>
     </div>
   );

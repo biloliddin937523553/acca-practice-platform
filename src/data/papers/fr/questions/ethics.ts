@@ -118,10 +118,10 @@ export const ethicsQuestions: Question[] = [
     standard: 'Non-compliance with laws and regulations',
     prompt: 'During an audit, an auditor identifies suspected non-compliance with laws and regulations by a client. What is the most appropriate first step under the ACCA Code of Ethics and Conduct?',
     options: [
-      'Resign from the engagement immediately without taking any other action.',
+      'Resign from the engagement immediately and take no further action, to avoid any involvement in the matter.',
       'Obtain an understanding of the matter and discuss it with management and, where appropriate, those charged with governance.',
-      'Report the matter to the client\'s competitors.',
-      'Ignore the matter because the auditor is only responsible for the financial statements.',
+      'Report the matter to the client\'s competitors so that they can check whether their own controls are effective.',
+      'Ignore the matter because the auditor is responsible only for the financial statements and not for compliance with laws.',
     ],
     correctOption: 1,
     explanation:

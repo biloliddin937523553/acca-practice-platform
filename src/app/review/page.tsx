@@ -117,7 +117,8 @@ function ReviewPageContent() {
                 </h2>
                 <p>
                   In a review session you get instant feedback. A correct answer removes the
-                  question from this list. A wrong answer keeps it here and adds to its miss count.
+                  question from this list. A wrong answer, or an answer marked “Guessed / not
+                  sure”, keeps it here and adds to its miss count.
                 </p>
               </div>
             </div>
@@ -143,9 +144,18 @@ function ReviewPageContent() {
                   <article key={question.id} className="card review-list-card">
                     <div className="review-list-main">
                       <div className="review-head">
-                        <span className={`chip ${item.wrongCount > 1 ? 'chip-bad' : 'chip-amber'}`}>
-                          Missed {item.wrongCount} time{item.wrongCount === 1 ? '' : 's'}
-                        </span>
+                        {item.guessed && item.wrongCount <= 1 ? (
+                          <span className="chip chip-amber">Marked not sure</span>
+                        ) : (
+                          <>
+                            <span className={`chip ${item.wrongCount > 1 ? 'chip-bad' : 'chip-amber'}`}>
+                              Missed {item.wrongCount} time{item.wrongCount === 1 ? '' : 's'}
+                            </span>
+                            {item.guessed ? (
+                              <span className="chip chip-amber">Marked not sure</span>
+                            ) : null}
+                          </>
+                        )}
                         {question.standard ? (
                           <span className="q-standard">{question.standard}</span>
                         ) : null}

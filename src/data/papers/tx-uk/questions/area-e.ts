@@ -151,10 +151,10 @@ export const areaEQuestions: Question[] = [
     standard: 'Chargeable gains for companies',
     prompt: 'Which statement about the taxation of chargeable gains of a company is correct?',
     options: [
-      'A company receives an annual exempt amount of £3,000.',
-      'A company can claim business asset disposal relief at 14%.',
+      'A company receives an annual exempt amount of £3,000 for chargeable gains in the tax year.',
+      'A company can claim business asset disposal relief at 14% on gains from selling its trading business.',
       'A company can deduct indexation allowance on the cost of an asset up to December 2017.',
-      'Company chargeable gains are charged at 18% or 24%.',
+      'Company chargeable gains are charged at the capital gains tax rates of 18% or 24% under the current rules.',
     ],
     correctOption: 2,
     explanation:
@@ -172,10 +172,10 @@ export const areaEQuestions: Question[] = [
     standard: 'Substantial shareholding exemption',
     prompt: 'Which condition must normally be met for the substantial shareholding exemption to apply to a company\'s disposal of shares?',
     options: [
-      'The company must hold at least 10% of the ordinary shares for at least 12 months in the 6 years ending with the disposal, and the company whose shares are sold must be a trading company or the holding company of a trading group.',
-      'The company must hold at least 51% of the shares for at least 2 years.',
-      'The company must be quoted on a recognised stock exchange.',
-      'The gain must be reinvested in a replacement business asset within 3 years.',
+      'The company must hold at least 10% of the shares for 12 months in the 2 years before disposal, and the company sold must be a trading company or trading group holding company.',
+      'The company must hold at least 51% of the ordinary shares for at least 2 years and the subsidiary must remain trading after the sale.',
+      'The company must be quoted on a recognised stock exchange and must hold the shares as a long-term investment.',
+      'The gain must be reinvested in a replacement business asset within 3 years and a claim for rollover relief must be made.',
     ],
     correctOption: 0,
     explanation:
@@ -241,10 +241,10 @@ export const areaEQuestions: Question[] = [
     standard: 'Augmented profits',
     prompt: 'Which dividend received by a company is included in its augmented profits for corporation tax purposes?',
     options: [
-      'A dividend from a 100% subsidiary',
-      'A dividend from a 60% subsidiary',
+      'A dividend from a 100% subsidiary that is in the same group as the receiving company',
+      'A dividend from a 60% subsidiary that is not in the same group as the receiving company',
       'A dividend from a 10% shareholding in another trading company',
-      'A dividend received by an ISA',
+      'A dividend received by an individual savings account that holds shares in the company',
     ],
     correctOption: 2,
     explanation:
@@ -299,10 +299,10 @@ export const areaEQuestions: Question[] = [
     standard: 'Chargeable gains group',
     prompt: 'A parent company sells a business asset to its 75% subsidiary for £500,000. The issue is within a chargeable gains group. How is the disposal treated for corporation tax on chargeable gains?',
     options: [
-      'The parent pays corporation tax on the market value gain immediately.',
+      'The parent pays corporation tax immediately on the gain based on the market value of £500,000.',
       'The transfer is treated as no gain/no loss, so the gain is deferred until the asset leaves the group.',
-      'The disposal is exempt from tax because it is between group companies.',
-      'The subsidiary can claim group relief for the gain.',
+      'The disposal is exempt from tax because it is between companies in the same chargeable gains group.',
+      'The subsidiary can claim group relief for the gain and set it against its own taxable profits.',
     ],
     correctOption: 1,
     explanation:

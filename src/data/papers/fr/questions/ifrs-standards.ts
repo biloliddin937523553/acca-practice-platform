@@ -53,10 +53,10 @@ export const ifrsStandardsQuestions: Question[] = [
     standard: 'IAS 38',
     prompt: 'Which of the following expenditure on a new product most likely meets the IAS 38 criteria for capitalisation as development expenditure?',
     options: [
-      'Market research carried out before any technical work began',
+      'Market research carried out to test customer demand before any technical work has begun',
       'Building and testing a prototype after technical feasibility and probable future economic benefits were demonstrated',
-      'Training the sales team to sell the new product',
-      'An advertising campaign to launch the finished product',
+      'Training for the sales team so that they can sell and support the new product after launch',
+      'An advertising campaign to launch the finished product and build customer awareness of it',
     ],
     correctOption: 1,
     explanation:
@@ -94,9 +94,9 @@ export const ifrsStandardsQuestions: Question[] = [
     standard: 'IAS 36',
     prompt: 'Which statement about reversing an impairment loss under IAS 36 is correct?',
     options: [
-      'An impairment loss on goodwill may be reversed if the recoverable amount increases.',
-      'An impairment loss on a building may be reversed if there has been a favourable change in estimates, but the new carrying amount cannot exceed the carrying amount (net of depreciation) that would have been determined if no impairment had been recognised.',
-      'All impairment losses must be reversed at every reporting date.',
+      'An impairment loss on goodwill may be reversed in a later period if the recoverable amount of the cash-generating unit to which it belongs has increased.',
+      'An impairment loss on a building may be reversed after a favourable change in estimates, but not above the carrying amount (net of depreciation) that would apply with no impairment.',
+      'All impairment losses must be reversed at every reporting date to keep the carrying amount equal to recoverable amount.',
       'An impairment loss on an asset held at cost may be reversed even when there is no indication of a change in the estimates used.',
     ],
     correctOption: 1,
@@ -123,10 +123,10 @@ export const ifrsStandardsQuestions: Question[] = [
     standard: 'IAS 2',
     prompt: 'At 31 December 20X5, Moss Co has inventory with a cost of $200,000 and an estimated net realisable value of $185,000. Which statement is correct under IAS 2?',
     options: [
-      'Inventory is measured at $200,000 and the $15,000 difference is disclosed only.',
-      'Inventory is measured at $185,000; a write-down of $15,000 is recognised, and it may be reversed in a later period if net realisable value increases.',
-      'Inventory is measured at $185,000 and the write-down can never be reversed.',
-      'Inventory is measured at the higher of cost and net realisable value.',
+      'Inventory is measured at $200,000 and the $15,000 difference is disclosed only in the notes to the financial statements.',
+      'Inventory is measured at $185,000; a write-down of $15,000 is recognised, and it may be reversed later if net realisable value increases.',
+      'Inventory is measured at $185,000 and the write-down of $15,000 can never be reversed in any later reporting period.',
+      'Inventory is measured at the higher of cost and net realisable value in accordance with the prudence concept.',
     ],
     correctOption: 1,
     explanation:
@@ -198,10 +198,10 @@ export const ifrsStandardsQuestions: Question[] = [
     standard: 'IAS 37',
     prompt: 'Which cost can be included in a restructuring provision under IAS 37?',
     options: [
-      'Future operating losses expected after the restructuring',
-      'Retraining and relocating staff who will continue with the business',
+      'Future operating losses that are expected to arise after the restructuring is completed',
+      'Retraining and relocating staff who will continue to be employed in the business after the restructuring',
       'Termination benefits for employees whose roles will be made redundant as part of the restructuring',
-      'Marketing costs to rebuild the brand after the restructuring',
+      'Marketing and advertising costs to rebuild the brand and win back customers after the restructuring',
     ],
     correctOption: 2,
     explanation:
@@ -283,8 +283,7 @@ export const ifrsStandardsQuestions: Question[] = [
     topicId,
     type: 'mcq',
     standard: 'IFRS 9',
-    prompt:
-      'An entity holds bonds with the objective of collecting contractual cash flows. The contractual terms give rise on specified dates to cash flows that are solely payments of principal and interest on the principal outstanding. Under IFRS 9, how should the bonds be measured?',
+    prompt: 'An entity holds bonds with the objective of collecting contractual cash flows. The contractual terms give rise on specified dates to cash flows that are solely payments of principal and interest on the principal outstanding. Under IFRS 9, how should the bonds be measured?',
     options: [
       'At amortised cost',
       'At fair value through other comprehensive income',
