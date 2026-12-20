@@ -23,13 +23,14 @@ interface AttemptReviewProps {
   attempt: Attempt;
   paper: Paper;
   justCompleted?: boolean;
+  readOnly?: boolean;
 }
 
 type ReviewEntry =
   | { kind: 'ot'; question: Question; answer: AttemptAnswer | undefined }
   | { kind: 'written'; question: WrittenQuestion; answer: AttemptAnswer };
 
-export function AttemptReview({ attempt, paper, justCompleted = false }: AttemptReviewProps) {
+export function AttemptReview({ attempt, paper, justCompleted = false, readOnly = false }: AttemptReviewProps) {
   const scorePercent = percent(attempt.score, attempt.total);
   const tone = scoreTone(scorePercent);
 
@@ -124,32 +125,34 @@ export function AttemptReview({ attempt, paper, justCompleted = false }: Attempt
             ) : null}
           </div>
 
-          <div className="result-actions">
-            {missedOtCount > 0 ? (
-              <Link href={`/review/session?paper=${paper.id}`} className="btn btn-primary">
-                <RotateCcw size={17} aria-hidden="true" /> Practise missed questions
+          {!readOnly && (
+            <div className="result-actions">
+              {missedOtCount > 0 ? (
+                <Link href={`/review/session?paper=${paper.id}`} className="btn btn-primary">
+                  <RotateCcw size={17} aria-hidden="true" /> Practise missed questions
+                </Link>
+              ) : null}
+              {attempt.mode === 'mock' ? (
+                <Link href={`/mock?paper=${paper.id}`} className="btn btn-secondary">
+                  Take another mock
+                </Link>
+              ) : attempt.mode === 'review' ? (
+                <Link href={`/review?paper=${paper.id}`} className="btn btn-secondary">
+                  Back to review list
+                </Link>
+              ) : (
+                <Link
+                  href={attempt.topicId ? `/practice/${attempt.topicId}` : `/practice?paper=${paper.id}`}
+                  className="btn btn-secondary"
+                >
+                  Practise this topic again
+                </Link>
+              )}
+              <Link href="/history" className="btn btn-ghost">
+                All scores
               </Link>
-            ) : null}
-            {attempt.mode === 'mock' ? (
-              <Link href={`/mock?paper=${paper.id}`} className="btn btn-secondary">
-                Take another mock
-              </Link>
-            ) : attempt.mode === 'review' ? (
-              <Link href={`/review?paper=${paper.id}`} className="btn btn-secondary">
-                Back to review list
-              </Link>
-            ) : (
-              <Link
-                href={attempt.topicId ? `/practice/${attempt.topicId}` : `/practice?paper=${paper.id}`}
-                className="btn btn-secondary"
-              >
-                Practise this topic again
-              </Link>
-            )}
-            <Link href="/history" className="btn btn-ghost">
-              All scores
-            </Link>
-          </div>
+            </div>
+          )}
         </div>
       </section>
 
