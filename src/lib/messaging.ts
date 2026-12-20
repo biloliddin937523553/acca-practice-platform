@@ -49,33 +49,22 @@ export async function getOrCreateConversation(otherUserId: string): Promise<stri
   return data as string;
 }
 
-/** Fetches the partner (name + avatar) for a direct conversation. Lightweight: 2 queries. */
+/** Fetches the partner (name + avatar) for a direct conversation. Uses a security-definer RPC to avoid RLS recursion. */
 export async function getConversationPartner(
   conversationId: string,
   currentUserId: string,
 ): Promise<{ name: string | null; avatarUrl: string | null } | null> {
   const client = requireSupabase();
-  const { data: participants, error: partError } = await client
-    .from('conversation_participants')
-    .select('user_id')
-    .eq('conversation_id', conversationId);
-
-  if (partError) throw partError;
-
-  const other = (participants ?? []).find((p) => p.user_id !== currentUserId);
-  if (!other) return null;
-
-  const { data: profile, error: profError } = await client
-    .from('profiles')
-    .select('display_name, avatar_url')
-    .eq('id', other.user_id)
-    .maybeSingle();
-
-  if (profError) throw profError;
-
+  const { data, error } = await client.rpc('get_conversation_partner', {
+    p_conversation_id: conversationId,
+    p_current_user_id: currentUserId,
+  });
+  if (error) throw error;
+  const row = (data ?? [])[0];
+  if (!row) return null;
   return {
-    name: profile?.display_name ?? null,
-    avatarUrl: profile?.avatar_url ?? null,
+    name: row.display_name ?? null,
+    avatarUrl: row.avatar_url ?? null,
   };
 }
 

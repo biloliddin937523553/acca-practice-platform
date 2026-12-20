@@ -1167,6 +1167,31 @@ begin
 end;
 $$;
 
+-- Get the partner (other participant) of a direct conversation.
+-- Security definer: bypasses RLS to avoid recursion on conversation_participants.
+create or replace function public.get_conversation_partner(
+  p_conversation_id uuid,
+  p_current_user_id uuid
+)
+returns table (
+  user_id uuid,
+  display_name text,
+  avatar_url text
+)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  return query
+  select p.user_id, pr.display_name, pr.avatar_url
+  from public.conversation_participants p
+  join public.profiles pr on pr.id = p.user_id
+  where p.conversation_id = p_conversation_id
+    and p.user_id <> p_current_user_id;
+end;
+$$;
+
 -- Send a message in a conversation. Returns the new message id.
 create or replace function public.send_message(
   p_conversation_id uuid,
@@ -1369,16 +1394,14 @@ create policy "conversations_insert_participants"
   to authenticated
   with check (true);
 
--- Conversation participants: only participants can read them.
+-- Conversation participants: users see their own participant row.
+-- Cross-conversation partner lookup goes through the security-definer
+-- function get_conversation_partner() to avoid RLS recursion.
 drop policy if exists "conversation_participants_select_participants" on public.conversation_participants;
-create policy "conversation_participants_select_participants"
+create policy "conversation_participants_select_own"
   on public.conversation_participants for select
   to authenticated
-  using (user_id = (select auth.uid()) or exists (
-    select 1 from public.conversation_participants p
-    where p.conversation_id = conversation_participants.conversation_id
-      and p.user_id = (select auth.uid())
-  ));
+  using (user_id = (select auth.uid()));
 
 drop policy if exists "conversation_participants_insert_participants" on public.conversation_participants;
 create policy "conversation_participants_insert_participants"
@@ -1485,6 +1508,7 @@ revoke all on function public.mark_messages_read(uuid) from public, anon, authen
 revoke all on function public.create_message_attachment(uuid, text, text, text, integer) from public, anon, authenticated;
 
 grant execute on function public.get_or_create_conversation(uuid) to authenticated;
+grant execute on function public.get_conversation_partner(uuid, uuid) to authenticated;
 grant execute on function public.send_message(uuid, text, uuid) to authenticated;
 grant execute on function public.mark_messages_read(uuid) to authenticated;
 grant execute on function public.create_message_attachment(uuid, text, text, text, integer) to authenticated;
