@@ -1,8 +1,8 @@
 'use client';
 
 import Image from 'next/image';
-import { memo, useCallback, useEffect, useState, type FormEvent } from 'react';
-import { User, X, ShieldCheck, Pencil, Plus, Trash2, LogOut } from 'lucide-react';
+import { memo, useCallback, useState, type FormEvent } from 'react';
+import { X, Pencil, Plus, Trash2, LogOut } from 'lucide-react';
 import {
   addGroupMember,
   removeGroupMember,

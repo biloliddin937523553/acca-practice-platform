@@ -29,13 +29,12 @@ import { LoadingState } from '@/components/LoadingState';
 import { StudyBookManager } from '@/components/StudyBookManager';
 import { AdminBulkAction } from '@/components/AdminBulkAction';
 import { AdminNotes } from '@/components/AdminNotes';
-import { MessageEditDialog } from '@/components/MessageEditDialog';
 import { SystemStats } from '@/components/SystemStats';
 import { useAdminConsole } from '@/app/admin/useAdminConsole';
 import { StudentActivityModal } from '@/app/admin/StudentActivityModal';
 import { MessagesSection } from '@/app/admin/MessagesSection';
 import { AuditLogSection } from '@/app/admin/AuditLogSection';
-import type { AdminAccount, AccountSort, AdminMessage } from '@/app/admin/types';
+import type { AdminAccount, AccountSort } from '@/app/admin/types';
 import { MAX_RULES_LENGTH } from '@/lib/classRules';
 import '../study/study.css';
 import './admin-accounts.css';
@@ -114,8 +113,6 @@ export default function AdminPage() {
   const [selectedAccountIds, setSelectedAccountIds] = useState<Set<string>>(new Set());
   const [notesOpen, setNotesOpen] = useState(false);
   const [notesAccount, setNotesAccount] = useState<AdminAccount | null>(null);
-  const [messageEditOpen, setMessageEditOpen] = useState(false);
-  const [messageEditTarget, setMessageEditTarget] = useState<AdminMessage | null>(null);
 
   const openActivity = useCallback((account: AdminAccount) => {
     setActivityAccount(account);
@@ -390,25 +387,6 @@ export default function AdminPage() {
           void deleteNote(
             notesByUser.get(notesAccount?.id ?? '')!.find((n) => n.id === noteId)!,
           );
-        }}
-        loading={busyKey !== null}
-      />
-      <MessageEditDialog
-        message={messageEditTarget}
-        senderName={
-          messageEditTarget
-            ? profileById.get(messageEditTarget.user_id)?.display_name ?? null
-            : null
-        }
-        senderEmail={
-          messageEditTarget
-            ? profileById.get(messageEditTarget.user_id)?.email ?? null
-            : null
-        }
-        open={messageEditOpen}
-        onClose={() => setMessageEditOpen(false)}
-        onEditMessage={(newBody) => {
-          void editMessage(messageEditTarget!, newBody);
         }}
         loading={busyKey !== null}
       />

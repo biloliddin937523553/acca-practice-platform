@@ -59,42 +59,18 @@ export function AdminBulkAction({
   onAction,
   loading,
 }: AdminBulkActionProps) {
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [action, setAction] = useState<(typeof ACTIONS)[number]['value']>('ban');
   const [reason, setReason] = useState('');
 
   const selectableAccounts = accounts.filter((a) => a.id !== myUserId);
 
-  const toggleSelect = (id: string) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
-
-  const toggleSelectAll = () => {
-    if (selectedIds.size >= selectableAccounts.length) {
-      setSelectedIds(new Set());
-    } else {
-      setSelectedIds(new Set(selectableAccounts.map((a) => a.id)));
-    }
-  };
-
-  const isSelected = (id: string) => selectedIds.has(id);
-  const allSelected =
-    selectableAccounts.length > 0 && selectedIds.size === selectableAccounts.length;
-
-  const includesMyUser = selectedIds.has(myUserId);
-  const canProceed = selectedIds.size > 0 && !includesMyUser;
+  const canProceed = true;
 
   const selectedOption = ACTIONS.find((a) => a.value === action);
   const needsReason = action === 'ban';
 
   const handleSubmit = () => {
-    if (selectedIds.size === 0) return;
-    onAction(Array.from(selectedIds), action, needsReason ? reason || undefined : undefined);
+    onAction(selectableAccounts.map((a) => a.id), action, needsReason ? reason || undefined : undefined);
     onClose();
   };
 
@@ -172,7 +148,7 @@ export function AdminBulkAction({
 
         <div className="admin-dialog-message" style={{ padding: '16px 20px 0' }}>
           <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--ink-soft)' }}>
-            {selectedIds.size} of {selectableAccounts.length} account(s) selected.
+            All {selectableAccounts.length} account(s) will be included.
           </p>
         </div>
 

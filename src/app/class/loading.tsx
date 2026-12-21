@@ -1,5 +1,7 @@
+'use client';
+
 import { LoadingState } from '@/components/LoadingState';
 
-export default function Loading() {
-  return <LoadingState label="Loading class group" />;
+export default function ClassLoading() {
+  return <LoadingState label="Loading class groups…" />;
 }

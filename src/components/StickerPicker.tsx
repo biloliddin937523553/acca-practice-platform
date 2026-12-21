@@ -1,6 +1,6 @@
 'use client';
 
-import { memo, useCallback, useEffect, useState } from 'react';
+import { memo, useCallback } from 'react';
 import { X } from 'lucide-react';
 import type { Sticker } from '@/types';
 
@@ -19,6 +19,7 @@ const StickerItem = memo(
       aria-label={`Sticker ${sticker.emoji}`}
       onClick={onClick}
     >
+      {/* eslint-disable-next-line @next/next/no-img-element -- inline SVG data URIs, not remote images */}
       <img src={sticker.fileUrl} alt={sticker.emoji} className="sticker-img" loading="lazy" />
       <span className="sticker-emoji">{sticker.emoji}</span>
     </button>

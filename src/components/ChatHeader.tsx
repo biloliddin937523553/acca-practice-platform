@@ -12,7 +12,6 @@ import {
 import type { GroupInfo } from '@/types';
 
 interface ChatHeaderProps {
-  conversationId: string;
   type: 'direct' | 'group';
   partnerName: string | null;
   partnerAvatarUrl: string | null;
@@ -24,7 +23,6 @@ interface ChatHeaderProps {
 }
 
 export function ChatHeader({
-  conversationId,
   type,
   partnerName,
   partnerAvatarUrl,

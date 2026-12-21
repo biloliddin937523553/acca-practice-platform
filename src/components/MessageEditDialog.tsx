@@ -1,7 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { FileText, Pencil, XCircle } from 'lucide-react';
+import { Pencil, XCircle } from 'lucide-react';
 import type { AdminMessage } from '@/app/admin/types';
 
 interface MessageEditDialogProps {

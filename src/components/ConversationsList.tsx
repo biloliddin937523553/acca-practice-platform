@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import Image from 'next/image';
 import { useCallback, useEffect, useState } from 'react';
-import { MessageCircle, Users, Pin, Archive } from 'lucide-react';
+import { MessageCircle, Pin } from 'lucide-react';
 import { useProgress } from '@/components/ProgressProvider';
 import {
   getConversations,

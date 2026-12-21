@@ -4,7 +4,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Mic, MicOff, Square, X, Play, Send } from 'lucide-react';
 
 interface VoiceRecorderProps {
-  conversationId: string;
   onAudioRecorded: (blob: Blob, fileName: string) => void;
   open: boolean;
   onClose: () => void;
@@ -13,7 +12,6 @@ interface VoiceRecorderProps {
 const MAX_RECORD_SECONDS = 60;
 
 export function VoiceRecorder({
-  conversationId,
   onAudioRecorded,
   open,
   onClose,
@@ -143,7 +141,7 @@ const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
     chunksRef.current = [];
     setChunksState([]);
     onClose();
-  }, [audioUrl, onAudioRecorded, onClose]);
+  }, [audioUrl, onAudioRecorded, onClose, stopRecording]);
 
   const playPreview = useCallback(() => {
     if (!audioUrl) return;

@@ -2,7 +2,6 @@
 
 /* eslint-disable @next/next/no-img-element -- dynamic signed/blob URLs (avatars, message attachments, lightbox) render correctly as native ; next/image would require remote patterns and fixed dimensions. */
 
-import Link from 'next/link';
 import {
   memo,
   useCallback,
@@ -16,8 +15,6 @@ import {
   type KeyboardEvent,
 } from 'react';
 import {
-  ArrowDown,
-  ArrowLeft,
   Check,
   CheckCheck,
   FileText,
@@ -41,14 +38,12 @@ import {
   sendMessageWithAttachment,
   sendTextMessage,
   toggleMessageReaction,
-  getMessageReactions,
   uploadVoiceMessage,
   getStickers,
   uiErrorMessage,
   uploadAndAttachFile,
 } from '@/lib/messaging';
 import type { DirectMessage, GroupInfo, MessageReaction, Sticker } from '@/types';
-import { MessageReactions } from '@/components/MessageReactions';
 import { StickerPicker } from '@/components/StickerPicker';
 import { VoiceRecorder } from '@/components/VoiceRecorder';
 import { GroupInfoPanel } from '@/components/GroupInfoPanel';
@@ -111,7 +106,6 @@ const MessageItem = memo(({ msg, partnerName, me, dayBreak, sameSender, status, 
   const attachment = msg.attachment ?? null;
   const isImage = attachment?.mimeType.startsWith('image/') ?? false;
   const isAudio = attachment?.mimeType.startsWith('audio/') ?? false;
-  const myReactions = reactions.filter((r) => r.userId === me).map((r) => r.emoji);
   const reactionMap = new Map<string, { count: number; users: string[]; mine: boolean }>();
   for (const r of reactions) {
     const entry = reactionMap.get(r.emoji) ?? { count: 0, users: [], mine: false };
@@ -253,7 +247,6 @@ export function ChatWindow({
   partnerName,
   partnerAvatarUrl,
   groupInfo,
-  myUserId,
 }: ChatWindowProps) {
   const { ready, supabaseEnabled, user, displayName: progressDisplayName } = useProgress();
   const [messages, setMessages] = useState<DirectMessage[]>([]);
@@ -271,7 +264,6 @@ export function ChatWindow({
   const [actionForId, setActionForId] = useState<string | null>(null);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
-  const [showScrollBtn, setShowScrollBtn] = useState(false);
   const [readMessageIds, setReadMessageIds] = useState<Set<string>>(new Set());
   const [reactionsMap, setReactionsMap] = useState<Map<string, MessageReaction[]>>(new Map());
   const [reactionsOpen, setReactionsOpen] = useState<Record<string, boolean>>({});
@@ -725,10 +717,17 @@ export function ChatWindow({
     if (!el) return;
     const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
     atBottomRef.current = nearBottom;
-    setShowScrollBtn(!nearBottom && messages.length > 0);
-  }, [messages.length]);
+  }, []);
 
-  const messageItems = useMemo(() => {
+  const messageItems = useMemo<{
+    key: string;
+    msg: DirectMessage;
+    dayBreak: boolean;
+    sameSender: boolean;
+    status: MessageStatus;
+    replyTo: DirectMessage | null;
+    reactions: MessageReaction[];
+  }[]>(() => {
     const byId = new Map(messages.map((m) => [m.id, m]));
     return messages.map((msg, index) => {
       const prev = messages[index - 1];
@@ -774,7 +773,6 @@ export function ChatWindow({
       onDrop={onDrop}
     >
       <ChatHeader
-        conversationId={conversationId}
         type={type}
         partnerName={displayName}
         partnerAvatarUrl={displayAvatar}
@@ -965,7 +963,6 @@ export function ChatWindow({
       )}
       {voiceRecorderOpen && (
         <VoiceRecorder
-          conversationId={conversationId}
           onAudioRecorded={handleVoiceRecorded}
           open={true}
           onClose={() => setVoiceRecorderOpen(false)}

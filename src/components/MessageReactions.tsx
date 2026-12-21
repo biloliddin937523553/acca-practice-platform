@@ -39,7 +39,6 @@ const ReactionItem = memo(
 ReactionItem.displayName = 'ReactionItem';
 
 export function MessageReactions({
-  messageId,
   myUserId,
   reactions,
   onToggle,
