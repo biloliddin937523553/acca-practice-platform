@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
-import { ShieldAlert, Trash2, UserX, UserCheck, Users, Mail, XCircle } from 'lucide-react';
+import { useState } from 'react';
+import { Users, XCircle } from 'lucide-react';
 import type { AdminAccount } from '@/app/admin/types';
 
 interface AdminBulkActionProps {

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { FileText, Pencil, XCircle } from 'lucide-react';
 import type { AdminMessage } from '@/app/admin/types';
 
@@ -26,13 +26,6 @@ export function MessageEditDialog({
   const [editText, setEditText] = useState(message?.body ?? '');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  useEffect(() => {
-    if (open && message) {
-      setEditText(message.body);
-      textareaRef.current?.focus();
-    }
-  }, [open, message]);
-
   const handleSave = () => {
     if (!editText.trim()) return;
     onEditMessage(editText.trim());
@@ -49,6 +42,7 @@ export function MessageEditDialog({
         aria-hidden="true"
       />
       <div
+        key={`edit-message-${message.id}`}
         className="admin-dialog"
         role="dialog"
         aria-modal="true"
@@ -86,7 +80,7 @@ export function MessageEditDialog({
           <textarea
             ref={textareaRef}
             className="input"
-            value={editText}
+            defaultValue={message.body}
             onChange={(event) => setEditText(event.target.value)}
             placeholder="Message body…"
             rows={6}

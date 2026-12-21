@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { FileText, Pencil, Trash2, XCircle } from 'lucide-react';
 import type { AdminNote } from '@/app/admin/types';
 

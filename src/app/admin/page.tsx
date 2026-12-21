@@ -24,7 +24,6 @@ import {
   Users,
   Save,
   XCircle,
-  Plus,
 } from 'lucide-react';
 import { LoadingState } from '@/components/LoadingState';
 import { StudyBookManager } from '@/components/StudyBookManager';
@@ -162,11 +161,6 @@ export default function AdminPage() {
     setNotesAccount(account);
     void getNotes(account.id);
     setNotesOpen(true);
-  };
-
-  const openMessageEdit = (message: AdminMessage) => {
-    setMessageEditTarget(message);
-    setMessageEditOpen(true);
   };
 
   if (!ready) return <LoadingState label="Loading admin area…" />;
@@ -332,6 +326,7 @@ export default function AdminPage() {
           <span className="admin-account-meta">{accountNote(account)}</span>
         </span>
         <span className="admin-row-actions">
+          {roleButton(account)}
           {notesButton(account)}
           {account.email ? (
             <button
