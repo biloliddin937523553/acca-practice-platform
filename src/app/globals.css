@@ -4782,7 +4782,15 @@ code {
   overflow: hidden;
 }
 
-.messages-main > * {
+.messages-main-content {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: #f4f2ec;
+  overflow: hidden;
+}
+
+.messages-main-content > * {
   flex: 1;
   min-height: 0;
   display: flex;

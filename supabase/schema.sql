@@ -34,6 +34,7 @@ alter table public.profiles add column if not exists role text not null default 
 alter table public.profiles add column if not exists banned boolean not null default false;
 alter table public.profiles add column if not exists ban_reason text;
 alter table public.profiles add column if not exists banned_at timestamptz;
+alter table public.profiles add column if not exists ban_expires_at timestamptz;
 
 -- Class rules: one shared row (id = 1) that an admin can edit.
 create table if not exists public.class_rules (
@@ -639,6 +640,177 @@ create index if not exists admin_audit_log_admin_idx
 
 alter table public.admin_audit_log enable row level security;
 
+-- Private admin notes on user accounts. Only admins can read/write.
+create table if not exists public.admin_notes (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users (id) on delete cascade,
+  admin_id uuid not null references auth.users (id) on delete cascade,
+  note text not null check (char_length(trim(note)) between 1 and 1000),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists admin_notes_user_idx on public.admin_notes (user_id);
+create index if not exists admin_notes_admin_idx on public.admin_notes (admin_id);
+alter table public.admin_notes enable row level security;
+
+-- ---------------------------------------------------------------------------
+-- Admin notes RPC functions
+-- ---------------------------------------------------------------------------
+
+-- Get all notes for a user account. Admin only.
+create or replace function public.admin_get_notes(p_user_id uuid)
+returns table (
+  id uuid,
+  user_id uuid,
+  admin_id uuid,
+  admin_email text,
+  note text,
+  created_at timestamptz,
+  updated_at timestamptz
+)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if auth.uid() is null or not public.is_admin() then
+    raise exception 'Only an admin can view notes.';
+  end if;
+
+  return query
+    select
+      n.id,
+      n.user_id,
+      n.admin_id,
+      p.email as admin_email,
+      n.note,
+      n.created_at,
+      n.updated_at
+    from public.admin_notes n
+    join public.profiles p on p.id = n.admin_id
+    where n.user_id = p_user_id
+    order by n.created_at desc;
+end;
+$$;
+
+-- Add a note to a user account. Admin only.
+create or replace function public.admin_add_note(p_user_id uuid, p_note text)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_note_id uuid;
+begin
+  if auth.uid() is null or not public.is_admin() then
+    raise exception 'Only an admin can add notes.';
+  end if;
+
+  if not exists (select 1 from public.profiles where id = p_user_id) then
+    raise exception 'User not found.';
+  end if;
+
+  if char_length(trim(coalesce(p_note, ''))) < 1 then
+    raise exception 'Note cannot be empty.';
+  end if;
+
+  insert into public.admin_notes (user_id, admin_id, note)
+  values (p_user_id, auth.uid(), trim(p_note))
+  returning id into v_note_id;
+
+  return v_note_id;
+end;
+$$;
+
+-- Edit a note. Only the note's author can edit it.
+create or replace function public.admin_edit_note(p_note_id uuid, p_note text)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if auth.uid() is null or not public.is_admin() then
+    raise exception 'Only an admin can edit notes.';
+  end if;
+
+  if char_length(trim(coalesce(p_note, ''))) < 1 then
+    raise exception 'Note cannot be empty.';
+  end if;
+
+  update public.admin_notes
+  set note = trim(p_note),
+      updated_at = now()
+  where id = p_note_id
+    and admin_id = auth.uid();
+
+  if not found then
+    raise exception 'Note not found or you are not the author.';
+  end if;
+end;
+$$;
+
+-- Delete a note. Only the note's author can delete it.
+create or replace function public.admin_delete_note(p_note_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if auth.uid() is null or not public.is_admin() then
+    raise exception 'Only an admin can delete notes.';
+  end if;
+
+  delete from public.admin_notes
+  where id = p_note_id
+    and admin_id = auth.uid();
+
+  if not found then
+    raise exception 'Note not found or you are not the author.';
+  end if;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Admin notes RLS policies
+-- ---------------------------------------------------------------------------
+
+revoke all on table public.admin_notes from anon, authenticated;
+grant select on table public.admin_notes to authenticated;
+grant insert on table public.admin_notes to authenticated;
+grant update (note, updated_at) on table public.admin_notes to authenticated;
+grant delete on table public.admin_notes to authenticated;
+
+drop policy if exists "admin_notes_select_admin" on public.admin_notes;
+create policy "admin_notes_select_admin"
+  on public.admin_notes for select
+  to authenticated
+  using (public.is_admin());
+
+drop policy if exists "admin_notes_insert_admin" on public.admin_notes;
+create policy "admin_notes_insert_admin"
+  on public.admin_notes for insert
+  to authenticated
+  with check (public.is_admin());
+
+drop policy if exists "admin_notes_update_owner_admin" on public.admin_notes;
+create policy "admin_notes_update_owner_admin"
+  on public.admin_notes for update
+  to authenticated
+  using (public.is_admin() and admin_id = auth.uid())
+  with check (public.is_admin() and admin_id = auth.uid());
+
+drop policy if exists "admin_notes_delete_owner_admin" on public.admin_notes;
+create policy "admin_notes_delete_owner_admin"
+  on public.admin_notes for delete
+  to authenticated
+  using (public.is_admin() and admin_id = auth.uid());
+
+
 -- Remove any existing policies on these tables first, so old or renamed policies
 -- cannot stay behind and weaken the rules. Run the script as the table owner (SQL Editor).
 do $$
@@ -659,7 +831,8 @@ begin
         'review_queue',
         'messages',
         'study_books',
-        'admin_audit_log'
+        'admin_audit_log',
+        'admin_notes'
       )
   loop
     execute format('drop policy if exists %I on %I.%I', r.policyname, r.schemaname, r.tablename);
@@ -2185,6 +2358,22 @@ on conflict (id) do update
       file_size_limit = 1048576,
       allowed_mime_types = array['image/png', 'image/webp', 'image/gif', 'image/jpeg'];
 
+-- Default sticker pack (Telegram-style emoji stickers as inline SVG data URIs).
+insert into public.stickers (id, emoji, file_name, file_url, mime_type, file_size)
+values
+  (gen_random_uuid(), '😂', 'laugh.svg', 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><rect width="128" height="128" rx="24" fill="%23ffe082"/><text x="50%" y="80%" font-size="72" text-anchor="middle" dominant-baseline="middle">%F0%9F%98%82</text></svg>', 'image/svg+xml', 512),
+  (gen_random_uuid(), '❤️', 'heart.svg', 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><rect width="128" height="128" rx="24" fill="%23ffcdd2"/><text x="50%" y="80%" font-size="72" text-anchor="middle" dominant-baseline="middle">%E2%9D%A4%EF%B8%8F</text></svg>', 'image/svg+xml', 512),
+  (gen_random_uuid(), '👍', 'thumbsup.svg', 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><rect width="128" height="128" rx="24" fill="%23e8f5e9"/><text x="50%" y="80%" font-size="72" text-anchor="middle" dominant-baseline="middle">%F0%9F%91%8D</text></svg>', 'image/svg+xml', 512),
+  (gen_random_uuid(), '😍', 'heart-eyes.svg', 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><rect width="128" height="128" rx="24" fill="%23fff3e0"/><text x="50%" y="80%" font-size="72" text-anchor="middle" dominant-baseline="middle">%F0%9F%98%8D</text></svg>', 'image/svg+xml', 512),
+  (gen_random_uuid(), '😭', 'crying.svg', 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><rect width="128" height="128" rx="24" fill="%23e3f2fd"/><text x="50%" y="80%" font-size="72" text-anchor="middle" dominant-baseline="middle">%F0%9F%98%AD</text></svg>', 'image/svg+xml', 512),
+  (gen_random_uuid(), '😊', 'blush.svg', 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><rect width="128" height="128" rx="24" fill="%23fff9c4"/><text x="50%" y="80%" font-size="72" text-anchor="middle" dominant-baseline="middle">%F0%9F%98%8A</text></svg>', 'image/svg+xml', 512),
+  (gen_random_uuid(), '🤔', 'thinking.svg', 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><rect width="128" height="128" rx="24" fill="%23f3e5f5"/><text x="50%" y="80%" font-size="72" text-anchor="middle" dominant-baseline="middle">%F0%9F%A4%94</text></svg>', 'image/svg+xml', 512),
+  (gen_random_uuid(), '😎', 'sunglasses.svg', 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><rect width="128" height="128" rx="24" fill="%23e1f5fe"/><text x="50%" y="80%" font-size="72" text-anchor="middle" dominant-baseline="middle">%F0%9F%98%8E</text></svg>', 'image/svg+xml', 512),
+  (gen_random_uuid(), '😡', 'angry.svg', 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><rect width="128" height="128" rx="24" fill="%23ffebee"/><text x="50%" y="80%" font-size="72" text-anchor="middle" dominant-baseline="middle">%F0%9F%98%A1</text></svg>', 'image/svg+xml', 512),
+  (gen_random_uuid(), '🎉', 'party.svg', 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><rect width="128" height="128" rx="24" fill="%23f3e5f5"/><text x="50%" y="80%" font-size="72" text-anchor="middle" dominant-baseline="middle">%F0%9F%8E%89</text></svg>', 'image/svg+xml', 512),
+  (gen_random_uuid(), '👏', 'applause.svg', 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><rect width="128" height="128" rx="24" fill="%23e8f5e9"/><text x="50%" y="80%" font-size="72" text-anchor="middle" dominant-baseline="middle">%F0%9F%91%8F</text></svg>', 'image/svg+xml', 512),
+  (gen_random_uuid(), '🔥', 'fire.svg', 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><rect width="128" height="128" rx="24" fill="%23fff3e0"/><text x="50%" y="80%" font-size="72" text-anchor="middle" dominant-baseline="middle">%F0%9F%94%A5</text></svg>', 'image/svg+xml', 512);
+
 drop policy if exists "stickers_select_public" on storage.objects;
 create policy "stickers_select_public"
   on storage.objects for select
@@ -2196,6 +2385,148 @@ create policy "stickers_insert_admin"
   on storage.objects for insert
   to authenticated
   with check (bucket_id = 'stickers' and public.is_admin());
+
+-- ---------------------------------------------------------------------------
+-- Admin bulk action: batch ban/unban/role change for multiple accounts.
+-- Admin only.
+-- ---------------------------------------------------------------------------
+
+create or replace function public.admin_bulk_action(
+  p_user_ids uuid[],
+  p_action text,
+  p_reason text default null
+)
+returns table (
+  user_id uuid,
+  success boolean,
+  error text
+)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid;
+  v_action text := lower(trim(coalesce(p_action, '')));
+  v_reason text := nullif(trim(coalesce(p_reason, '')), '');
+  v_admin_count integer;
+begin
+  if auth.uid() is null or not public.is_admin() then
+    raise exception 'Only an admin can perform bulk actions.';
+  end if;
+
+  if v_action not in ('ban', 'unban', 'set_role_user', 'set_role_admin') then
+    raise exception 'Invalid bulk action.';
+  end if;
+
+  -- Cannot ban/demote the last admin.
+  if v_action in ('ban', 'set_role_user') then
+    select count(*) into v_admin_count
+    from public.profiles
+    where role = 'admin' and id = any(p_user_ids);
+
+    if v_admin_count > 0 then
+      select count(*) into v_admin_count
+      from public.profiles
+      where role = 'admin';
+
+      if v_admin_count <= (select count(*) from public.profiles where role = 'admin' and id = any(p_user_ids)) then
+        raise exception 'Cannot ban or demote the last admin account(s).';
+      end if;
+    end if;
+  end if;
+
+  foreach v_uid in array p_user_ids loop
+    if v_uid = auth.uid() then
+      user_id := v_uid;
+      success := false;
+      error := 'Cannot modify your own account.';
+      return next;
+      continue;
+    end if;
+
+    if not exists (select 1 from public.profiles where id = v_uid) then
+      user_id := v_uid;
+      success := false;
+      error := 'User not found.';
+      return next;
+      continue;
+    end if;
+
+    begin
+      if v_action = 'ban' then
+        update public.profiles
+        set banned = true,
+            ban_reason = coalesce(v_reason, 'Banned by admin'),
+            banned_at = now(),
+            updated_at = now()
+        where id = v_uid;
+      elsif v_action = 'unban' then
+        update public.profiles
+        set banned = false,
+            ban_reason = null,
+            banned_at = null,
+            ban_expires_at = null,
+            updated_at = now()
+        where id = v_uid;
+      elsif v_action = 'set_role_user' then
+        update public.profiles
+        set role = 'user',
+            updated_at = now()
+        where id = v_uid;
+      elsif v_action = 'set_role_admin' then
+        update public.profiles
+        set role = 'admin',
+            updated_at = now()
+        where id = v_uid;
+      end if;
+
+      user_id := v_uid;
+      success := true;
+      error := null;
+      return next;
+    exception when others then
+      user_id := v_uid;
+      success := false;
+      error := sqlerrm;
+      return next;
+    end;
+  end loop;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Admin action: edit any message. Admin only.
+-- ---------------------------------------------------------------------------
+
+create or replace function public.admin_edit_message(
+  p_message_id uuid,
+  p_body text
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if auth.uid() is null or not public.is_admin() then
+    raise exception 'Only an admin can edit messages.';
+  end if;
+
+  if char_length(trim(coalesce(p_body, ''))) < 1 then
+    raise exception 'Message cannot be empty.';
+  end if;
+
+  update public.messages
+  set body = trim(p_body),
+      updated_at = now()
+  where id = p_message_id;
+
+  if not found then
+    raise exception 'Message not found.';
+  end if;
+end;
+$$;
 
 -- ---------------------------------------------------------------------------
 -- Function execute privileges for new RPCs
@@ -2216,4 +2547,18 @@ grant execute on function public.add_group_member(uuid, uuid) to authenticated;
 grant execute on function public.remove_group_member(uuid, uuid) to authenticated;
 grant execute on function public.update_group_info(uuid, text, text, text) to authenticated;
 grant execute on function public.get_group_info(uuid) to authenticated;
+
+revoke all on function public.admin_bulk_action(uuid[], text, text) from public, anon, authenticated;
+revoke all on function public.admin_edit_message(uuid, text) from public, anon, authenticated;
+revoke all on function public.admin_get_notes(uuid) from public, anon, authenticated;
+revoke all on function public.admin_add_note(uuid, text) from public, anon, authenticated;
+revoke all on function public.admin_edit_note(uuid, text) from public, anon, authenticated;
+revoke all on function public.admin_delete_note(uuid) from public, anon, authenticated;
+
+grant execute on function public.admin_bulk_action(uuid[], text, text) to authenticated;
+grant execute on function public.admin_edit_message(uuid, text) to authenticated;
+grant execute on function public.admin_get_notes(uuid) to authenticated;
+grant execute on function public.admin_add_note(uuid, text) to authenticated;
+grant execute on function public.admin_edit_note(uuid, text) to authenticated;
+grant execute on function public.admin_delete_note(uuid) to authenticated;
 

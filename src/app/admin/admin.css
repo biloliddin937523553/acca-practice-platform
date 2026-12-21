@@ -315,6 +315,123 @@
   min-width: 36px;
 }
 
+.admin-pagination button {
+  min-width: 36px;
+}
+
+.admin-stat-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.stat-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  flex: none;
+}
+
+.stat-teal { background: #e0f2f1; color: #00695c; }
+.stat-blue { background: #e3f2fd; color: #1565c0; }
+.stat-amber { background: #fff3e0; color: #e65100; }
+.stat-rose { background: #fce4ec; color: #880e4f; }
+.stat-primary { background: var(--primary-softer); color: var(--primary-strong); }
+
+.stat-card .stat-label {
+  font-size: 0.8rem;
+  font-weight: 650;
+  color: var(--ink-soft);
+  margin: 0 0 2px 0;
+}
+
+.stat-card .stat-value {
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: var(--ink);
+  margin: 0;
+}
+
+.stat-card .stat-note {
+  font-size: 0.78rem;
+  color: var(--muted);
+  margin: 0;
+}
+
+.admin-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+@media (max-width: 640px) {
+  .admin-stats-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Bulk action dialog */
+.action-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s ease;
+  text-align: left;
+}
+
+.action-btn:hover {
+  background: var(--surface-soft);
+  border-color: var(--primary);
+}
+
+.action-btn-active {
+  background: var(--primary-softer);
+  border-color: var(--primary);
+  color: var(--primary-strong);
+}
+
+.action-btn-danger.action-btn-active {
+  background: #fdecea;
+  border-color: #ef4444;
+  color: #b3261e;
+}
+
+.action-label {
+  font-weight: 600;
+}
+
+.action-hint {
+  font-size: 0.76rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+/* Selected account row */
+.admin-member-row.selected {
+  background: var(--primary-soft);
+}
+
+/* opacity and pointer utilities */
+.opacity-50 { opacity: 0.5; }
+.pointer-events-none { pointer-events: none; }
+
 .admin-audit-list {
   display: flex;
   flex-direction: column;

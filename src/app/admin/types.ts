@@ -73,3 +73,27 @@ export interface AdminAttemptAnswer {
 }
 
 export type AccountSort = 'newest' | 'oldest' | 'name' | 'activity';
+
+/** A private admin note on a user account. */
+export interface AdminNote {
+  id: string;
+  userId: string;
+  adminId: string;
+  adminEmail: string | null;
+  note: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** System health / statistics snapshot. */
+export interface SystemStats {
+  totalAccounts: number;
+  activeAccounts: number;
+  bannedAccounts: number;
+  adminAccounts: number;
+  totalGroups: number;
+  totalMessages: number;
+  totalAttempts: number;
+  avgScorePct: number | null;
+  storageBytes: number | null;
+}

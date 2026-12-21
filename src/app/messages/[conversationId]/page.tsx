@@ -3,7 +3,6 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
-import { ArrowLeft } from 'lucide-react';
 import { LoadingState } from '@/components/LoadingState';
 import { useProgress } from '@/components/ProgressProvider';
 import { ChatWindow } from '@/components/ChatWindow';
@@ -26,7 +25,6 @@ export default function ConversationPage() {
     if (!ready || !supabaseEnabled || !user || !conversationId) return;
     void (async () => {
       try {
-        // Try to load group info first; if it fails, it's a direct conversation
         const gi = await getGroupInfo(conversationId);
         if (gi) {
           setConversationType('group');
@@ -38,7 +36,6 @@ export default function ConversationPage() {
         // Not a group conversation, fall through to direct
       }
 
-      // Direct conversation: load partner info
       try {
         const partner = await getConversationPartner(conversationId, user.id);
         if (partner?.name) setPartnerName(partner.name);
@@ -56,7 +53,7 @@ export default function ConversationPage() {
   if (!ready) return <LoadingState label="Loading conversation…" />;
   if (!supabaseEnabled || !user) {
     return (
-      <div className="messages-main">
+      <div className="messages-main-content">
         <div className="card empty-state">
           <span className="empty-icon">
             <svg width={30} height={30} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -73,11 +70,10 @@ export default function ConversationPage() {
   if (!typeLoaded) return <LoadingState label="Loading conversation…" />;
 
   return (
-    <div className="messages-main">
+    <div className="messages-main-content">
       <div className="page-head">
         <div>
           <Link href="/messages" className="chat-back-link">
-            <ArrowLeft size={16} aria-hidden="true" />
             <span>Back to messages</span>
           </Link>
         </div>

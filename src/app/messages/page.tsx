@@ -9,7 +9,7 @@ export default function MessagesPage() {
   if (!ready) return <LoadingState label="Loading messages…" />;
   if (!supabaseEnabled || !user) {
     return (
-      <div className="messages-main">
+      <div className="messages-main-content">
         <div className="page-head">
           <div>
             <p className="eyebrow">Direct Messages</p>
@@ -35,7 +35,7 @@ export default function MessagesPage() {
   }
 
   return (
-    <div className="messages-main">
+    <div className="messages-main-content">
       <div className="page-head">
         <div>
           <p className="eyebrow">Direct Messages</p>

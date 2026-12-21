@@ -1,11 +1,12 @@
 'use client';
 
-import { useCallback } from 'react';
-import { FileText, RefreshCw, Trash2, UserX } from 'lucide-react';
+import { useCallback, useState } from 'react';
+import { FileText, Pencil, RefreshCw, Trash2, UserX } from 'lucide-react';
 import { getSupabaseClient } from '@/lib/supabase/client';
 import { toCsv, downloadCsv } from '@/lib/csv';
 import { formatRelativeTime } from '@/lib/attempts';
 import type { AdminAccount, AdminGroup, AdminMessage } from '@/app/admin/types';
+import { MessageEditDialog } from '@/components/MessageEditDialog';
 
 interface MessagesSectionProps {
   messages: AdminMessage[];
@@ -22,6 +23,7 @@ interface MessagesSectionProps {
   profileById: Map<string, AdminAccount>;
   userId: string | null | undefined;
   deleteMessage: (message: AdminMessage) => void;
+  editMessage: (message: AdminMessage, newBody: string) => void;
   banAccount: (account: AdminAccount, banned: boolean) => void;
   loadAll: () => void;
   refreshing: boolean;
@@ -43,6 +45,7 @@ export function MessagesSection({
   profileById,
   userId,
   deleteMessage,
+  editMessage,
   banAccount,
   loadAll,
   refreshing,
@@ -53,6 +56,18 @@ export function MessagesSection({
   const start = messagesTotal === 0 ? 0 : (messagePage - 1) * messagePageSize + 1;
   const end = Math.min(messagePage * messagePageSize, messagesTotal);
   const filtered = search.length > 0 || group !== 'all';
+  const [messageEditOpen, setMessageEditOpen] = useState(false);
+  const [messageEditTarget, setMessageEditTarget] = useState<AdminMessage | null>(null);
+
+  const openMessageEdit = (message: AdminMessage) => {
+    setMessageEditTarget(message);
+    setMessageEditOpen(true);
+  };
+
+  const closeMessageEdit = () => {
+    setMessageEditOpen(false);
+    setMessageEditTarget(null);
+  };
 
   const exportMessages = useCallback(async () => {
     const supabase = getSupabaseClient();
@@ -233,6 +248,14 @@ export function MessagesSection({
                   )}
                   <button
                     type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => openMessageEdit(message)}
+                    title="Edit message"
+                  >
+                    <Pencil size={14} aria-hidden="true" /> Edit
+                  </button>
+                  <button
+                    type="button"
                     className="btn btn-ghost btn-sm admin-danger"
                     onClick={() => deleteMessage(message)}
                     title="Delete message"
@@ -272,6 +295,17 @@ export function MessagesSection({
       <p className="admin-csv-hint">
         Exports all messages matching the current filters (up to 5,000 rows) as CSV.
       </p>
+      <MessageEditDialog
+        message={messageEditTarget}
+        senderName={messageEditTarget ? profileById.get(messageEditTarget.user_id)?.display_name ?? null : null}
+        senderEmail={messageEditTarget ? profileById.get(messageEditTarget.user_id)?.email ?? null : null}
+        open={messageEditOpen}
+        onClose={closeMessageEdit}
+        onEditMessage={(newBody) => {
+          void editMessage(messageEditTarget!, newBody);
+        }}
+        loading={loading || refreshing}
+      />
     </section>
   );
 }

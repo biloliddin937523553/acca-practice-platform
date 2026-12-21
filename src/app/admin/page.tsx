@@ -24,14 +24,19 @@ import {
   Users,
   Save,
   XCircle,
+  Plus,
 } from 'lucide-react';
 import { LoadingState } from '@/components/LoadingState';
 import { StudyBookManager } from '@/components/StudyBookManager';
+import { AdminBulkAction } from '@/components/AdminBulkAction';
+import { AdminNotes } from '@/components/AdminNotes';
+import { MessageEditDialog } from '@/components/MessageEditDialog';
+import { SystemStats } from '@/components/SystemStats';
 import { useAdminConsole } from '@/app/admin/useAdminConsole';
 import { StudentActivityModal } from '@/app/admin/StudentActivityModal';
 import { MessagesSection } from '@/app/admin/MessagesSection';
 import { AuditLogSection } from '@/app/admin/AuditLogSection';
-import type { AdminAccount, AccountSort } from '@/app/admin/types';
+import type { AdminAccount, AccountSort, AdminMessage } from '@/app/admin/types';
 import { MAX_RULES_LENGTH } from '@/lib/classRules';
 import '../study/study.css';
 import './admin-accounts.css';
@@ -82,9 +87,13 @@ export default function AdminPage() {
     deleteGroup,
     removeMember,
     deleteMessage,
+    editMessage,
     sendPasswordReset,
     banAccount,
     setRole,
+    bulkAction,
+    exportAccounts,
+    loadSystemStats,
     accountSort,
     setAccountSort,
     accountQuery,
@@ -92,9 +101,22 @@ export default function AdminPage() {
     accountNote,
     formatDateTime,
     confirmDialog,
+    notesByUser,
+    systemStats,
+    statsLoading,
+    getNotes,
+    addNote,
+    editNote,
+    deleteNote,
   } = useAdminConsole();
 
   const [activityAccount, setActivityAccount] = useState<AdminAccount | null>(null);
+  const [bulkActionOpen, setBulkActionOpen] = useState(false);
+  const [selectedAccountIds, setSelectedAccountIds] = useState<Set<string>>(new Set());
+  const [notesOpen, setNotesOpen] = useState(false);
+  const [notesAccount, setNotesAccount] = useState<AdminAccount | null>(null);
+  const [messageEditOpen, setMessageEditOpen] = useState(false);
+  const [messageEditTarget, setMessageEditTarget] = useState<AdminMessage | null>(null);
 
   const openActivity = useCallback((account: AdminAccount) => {
     setActivityAccount(account);
@@ -111,6 +133,41 @@ export default function AdminPage() {
     },
     [setNotice],
   );
+
+  const toggleAccountSelect = (id: string) => {
+    setSelectedAccountIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    const selectable = accounts.filter((a) => a.id !== user?.id);
+    if (selectedAccountIds.size >= selectable.length) {
+      setSelectedAccountIds(new Set());
+    } else {
+      setSelectedAccountIds(new Set(selectable.map((a) => a.id)));
+    }
+  };
+
+  const isAccountSelected = (id: string) => selectedAccountIds.has(id);
+  const bulkSelectable = accounts.filter((a) => a.id !== user?.id);
+  const allBulkSelected =
+    bulkSelectable.length > 0 && selectedAccountIds.size === bulkSelectable.length;
+  const hasBulkSelection = selectedAccountIds.size > 0;
+
+  const openNotes = (account: AdminAccount) => {
+    setNotesAccount(account);
+    void getNotes(account.id);
+    setNotesOpen(true);
+  };
+
+  const openMessageEdit = (message: AdminMessage) => {
+    setMessageEditTarget(message);
+    setMessageEditOpen(true);
+  };
 
   if (!ready) return <LoadingState label="Loading admin area…" />;
 
@@ -192,9 +249,7 @@ export default function AdminPage() {
       <button
         type="button"
         className={`btn btn-ghost btn-sm ${isAdminRole ? 'admin-danger' : 'btn-secondary'}`}
-        onClick={() =>
-          void setRole(account, isAdminRole ? 'user' : 'admin')
-        }
+        onClick={() => void setRole(account, isAdminRole ? 'user' : 'admin')}
         disabled={busyKey !== null}
         title={isAdminRole ? 'Remove admin rights' : 'Grant admin rights'}
       >
@@ -234,10 +289,32 @@ export default function AdminPage() {
     );
   };
 
+  const notesButton = (account: AdminAccount): ReactNode => (
+    <button
+      type="button"
+      className="btn btn-ghost btn-sm"
+      onClick={() => openNotes(account)}
+      disabled={busyKey !== null}
+      title={`View and add notes for ${account.display_name ?? 'Student'}`}
+    >
+      <FileText size={14} aria-hidden="true" />
+      <span style={{ marginLeft: 4 }}>Notes</span>
+    </button>
+  );
+
   const renderAccountRow = (account: AdminAccount): ReactNode => {
     const displayName = account.display_name?.trim() || 'Student';
+    const selected = isAccountSelected(account.id);
     return (
-      <li key={account.id} className="admin-member-row">
+      <li key={account.id} className={`admin-member-row${selected ? ' selected' : ''}`}>
+        <input
+          type="checkbox"
+          checked={selected}
+          onChange={() => toggleAccountSelect(account.id)}
+          disabled={account.id === user.id}
+          aria-label={`Select ${displayName}`}
+          style={{ marginRight: 8, flex: 'none' }}
+        />
         <span className="admin-member-main">
           <span className="admin-member-name">
             {displayName}
@@ -255,7 +332,7 @@ export default function AdminPage() {
           <span className="admin-account-meta">{accountNote(account)}</span>
         </span>
         <span className="admin-row-actions">
-          {roleButton(account)}
+          {notesButton(account)}
           {account.email ? (
             <button
               type="button"
@@ -285,6 +362,66 @@ export default function AdminPage() {
   return (
     <div className="admin-page">
       {confirmDialog}
+      <AdminBulkAction
+        accounts={accounts}
+        myUserId={user.id}
+        open={bulkActionOpen}
+        onClose={() => {
+          setBulkActionOpen(false);
+          setSelectedAccountIds(new Set());
+        }}
+        onAction={(userIds, action, reason) => {
+          void bulkAction(userIds, action, reason);
+          setSelectedAccountIds(new Set());
+        }}
+        loading={busyKey !== null}
+      />
+      <AdminNotes
+        account={notesAccount}
+        notes={notesByUser.get(notesAccount?.id ?? '') ?? []}
+        myUserId={user.id}
+        open={notesOpen}
+        onClose={() => setNotesOpen(false)}
+        onAddNote={(noteText) => {
+          void addNote(notesAccount!, noteText);
+        }}
+        onEditNote={(noteId, noteText) => {
+          void editNote(
+            notesByUser.get(notesAccount?.id ?? '')!.find((n) => n.id === noteId)!,
+            noteText,
+          );
+        }}
+        onDeleteNote={(noteId) => {
+          void deleteNote(
+            notesByUser.get(notesAccount?.id ?? '')!.find((n) => n.id === noteId)!,
+          );
+        }}
+        loading={busyKey !== null}
+      />
+      <MessageEditDialog
+        message={messageEditTarget}
+        senderName={
+          messageEditTarget
+            ? profileById.get(messageEditTarget.user_id)?.display_name ?? null
+            : null
+        }
+        senderEmail={
+          messageEditTarget
+            ? profileById.get(messageEditTarget.user_id)?.email ?? null
+            : null
+        }
+        open={messageEditOpen}
+        onClose={() => setMessageEditOpen(false)}
+        onEditMessage={(newBody) => {
+          void editMessage(messageEditTarget!, newBody);
+        }}
+        loading={busyKey !== null}
+      />
+      <SystemStats
+        stats={systemStats}
+        loading={statsLoading}
+        onRefresh={() => void loadSystemStats()}
+      />
 
       <div className="page-head">
         <div>
@@ -304,6 +441,25 @@ export default function AdminPage() {
           disabled={loading || refreshing || busyKey !== null}
         >
           <RefreshCw size={16} aria-hidden="true" /> {refreshing ? 'Refreshing…' : loading ? 'Loading…' : 'Refresh'}
+        </button>
+        {hasBulkSelection && (
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => setBulkActionOpen(true)}
+            disabled={busyKey !== null}
+          >
+            <Users size={14} aria-hidden="true" />
+            Bulk action ({selectedAccountIds.size})
+          </button>
+        )}
+        <button
+          type="button"
+          className="btn btn-secondary"
+          onClick={() => void exportAccounts()}
+          disabled={loading || refreshing || busyKey !== null}
+        >
+          <FileText size={14} aria-hidden="true" /> Export accounts CSV
         </button>
       </div>
 
@@ -474,6 +630,15 @@ export default function AdminPage() {
                   Clear search
                 </button>
               ) : null}
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setBulkActionOpen(true)}
+                disabled={busyKey !== null}
+              >
+                <Users size={14} aria-hidden="true" />
+                Bulk action
+              </button>
             </div>
 
             {accounts.length === 0 ? (
@@ -484,6 +649,19 @@ export default function AdminPage() {
               </div>
             ) : (
               <ul className="admin-member-list">
+                <li className="admin-member-row admin-member-header">
+                  <input
+                    type="checkbox"
+                    checked={allBulkSelected}
+                    onChange={toggleSelectAll}
+                    disabled={bulkSelectable.length === 0}
+                    aria-label="Select all"
+                  />
+                  <span className="admin-member-name">Name</span>
+                  <span className="admin-member-email">Email</span>
+                  <span className="admin-account-meta">Role · Activity</span>
+                  <span className="admin-row-actions">Actions</span>
+                </li>
                 {accounts.map(renderAccountRow)}
               </ul>
             )}
@@ -634,6 +812,7 @@ export default function AdminPage() {
             profileById={profileById}
             userId={user.id}
             deleteMessage={deleteMessage}
+            editMessage={editMessage}
             banAccount={banAccount}
             loadAll={loadAll}
             refreshing={refreshing}
@@ -678,6 +857,7 @@ export default function AdminPage() {
                       >
                         <UserCheck size={14} aria-hidden="true" /> Unban
                       </button>
+                      {notesButton(profile)}
                     </span>
                   </li>
                 ))}

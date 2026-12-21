@@ -7,8 +7,17 @@ import { sendPasswordResetEmail } from '@/lib/adminPasswordReset';
 import { DEFAULT_CLASS_RULES, MAX_RULES_LENGTH } from '@/lib/classRules';
 import { getSupabaseClient } from '@/lib/supabase/client';
 import { uiErrorMessage } from '@/lib/errors';
+import { toCsv, downloadCsv } from '@/lib/csv';
 import { useProgress } from '@/components/ProgressProvider';
-import type { AdminAccount, AdminGroup, AdminMember, AdminMessage, AccountSort } from './types';
+import type {
+  AdminAccount,
+  AdminGroup,
+  AdminMember,
+  AdminMessage,
+  AdminNote,
+  AccountSort,
+  SystemStats,
+} from './types';
 import { useConfirm } from './useConfirm';
 
 interface ProfileRow {
@@ -77,19 +86,23 @@ export function useAdminConsole() {
   const [members, setMembers] = useState<AdminMember[]>([]);
   const [messages, setMessages] = useState<AdminMessage[]>([]);
   const [messagesTotal, setMessagesTotal] = useState(0);
-  const [auditEntries, setAuditEntries] = useState<{
-    id: string | number;
-    admin_id: string;
-    admin_email: string | null;
-    action: string;
-    target_type: string;
-    target_id: string | null;
-    target_label: string | null;
-    detail: Record<string, unknown> | null;
-    created_at: string;
-  }[]>([]);
-  const [auditLoading, setAuditLoading] = useState(false);
-  const [auditError, setAuditError] = useState<string | null>(null);
+const [auditEntries, setAuditEntries] = useState<{
+  id: string | number;
+  admin_id: string;
+  admin_email: string | null;
+  action: string;
+  target_type: string;
+  target_id: string | null;
+  target_label: string | null;
+  detail: Record<string, unknown> | null;
+  created_at: string;
+}[]>([]);
+const [auditLoading, setAuditLoading] = useState(false);
+const [auditError, setAuditError] = useState<string | null>(null);
+
+const [notesByUser, setNotesByUser] = useState<Map<string, AdminNote[]>>(new Map());
+const [systemStats, setSystemStats] = useState<SystemStats | null>(null);
+const [statsLoading, setStatsLoading] = useState(false);
 
   const lastMessageKeyRef = useRef('');
 
@@ -353,6 +366,57 @@ export function useAdminConsole() {
     }
   }, [user, loadAudit]);
 
+  // ---------------------------------------------------------------------------
+  // System stats
+  // ---------------------------------------------------------------------------
+
+  const loadSystemStats = useCallback(async () => {
+    const supabase = getSupabaseClient();
+    if (!supabase || !user || !isAdmin) return;
+    setStatsLoading(true);
+    try {
+      const [accountsRes, groupsRes, messagesRes, attemptsRes] = await Promise.all([
+        supabase.from('profiles').select('id, role, banned'),
+        supabase.from('class_groups').select('id', { count: 'exact', head: true }),
+        supabase.from('messages').select('id', { count: 'exact', head: true }),
+        supabase.from('attempts').select('score, total'),
+      ]);
+      const accounts = accountsRes.data ?? [];
+      const totalAccounts = accounts.length;
+      const bannedAccounts = accounts.filter((a) => a.banned).length;
+      const adminAccounts = accounts.filter((a) => a.role === 'admin').length;
+      const activeAccounts = totalAccounts - bannedAccounts;
+      const totalGroups = groupsRes.count ?? 0;
+      const totalMessages = messagesRes.count ?? 0;
+      const attempts = attemptsRes.data ?? [];
+      const totalAttempts = attempts.length;
+      const avgScorePct =
+        totalAttempts > 0
+          ? Math.round(
+              (100 *
+                attempts.reduce((sum, a) => sum + Number(a.score ?? 0), 0)) /
+                attempts.reduce((sum, a) => sum + Number(a.total ?? 0), 0)
+            )
+          : null;
+
+      setSystemStats({
+        totalAccounts,
+        activeAccounts,
+        bannedAccounts,
+        adminAccounts,
+        totalGroups,
+        totalMessages,
+        totalAttempts,
+        avgScorePct,
+        storageBytes: null,
+      });
+    } catch (caught) {
+      setActionError(uiErrorMessage(caught));
+    } finally {
+      setStatsLoading(false);
+    }
+  }, [user, isAdmin]);
+
   const loadMessages = useCallback(async () => {
     const supabase = getSupabaseClient();
     if (!supabase || !user || !isAdmin) return;
@@ -420,11 +484,11 @@ export function useAdminConsole() {
   const loadAll = useCallback(async () => {
     setRefreshing(true);
     try {
-      await Promise.all([loadCore(false), loadMessages(), loadAudit()]);
+      await Promise.all([loadCore(false), loadMessages(), loadAudit(), loadSystemStats()]);
     } finally {
       setRefreshing(false);
     }
-  }, [loadCore, loadMessages, loadAudit]);
+  }, [loadCore, loadMessages, loadAudit, loadSystemStats]);
 
   const saveRules = async () => {
     const body = rulesDraft.trim();
@@ -650,6 +714,246 @@ export function useAdminConsole() {
     });
   };
 
+  // ---------------------------------------------------------------------------
+  // Admin notes
+  // ---------------------------------------------------------------------------
+
+  const getNotes = async (userId: string): Promise<AdminNote[]> => {
+    const supabase = getSupabaseClient();
+    if (!supabase) throw new Error('Supabase is not configured.');
+    const { data, error } = await supabase.rpc('admin_get_notes', { p_user_id: userId });
+    if (error) throw error;
+    return ((data ?? []) as Array<Record<string, unknown>>).map((row) => ({
+      id: String(row.id),
+      userId: String(row.user_id),
+      adminId: String(row.admin_id),
+      adminEmail: (row.admin_email as string | null) ?? null,
+      note: String(row.note),
+      createdAt: String(row.created_at),
+      updatedAt: String(row.updated_at),
+    }));
+  };
+
+  const addNote = async (target: AdminAccount, noteText: string): Promise<void> => {
+    if (!noteText.trim()) {
+      setActionError('Note cannot be empty.');
+      return;
+    }
+    const name = target.display_name?.trim() ?? 'Student';
+    const ok = await confirm({
+      id: `add-note-${target.id}`,
+      title: `Add note to ${name}?`,
+      message: 'This private note will be visible to admins only.',
+      input: {
+        label: 'Note',
+        value: noteText.trim(),
+        placeholder: 'Your note about this account',
+        multiline: true,
+        maxLength: 1000,
+        hint: 'Visible to admins only.',
+      },
+      confirmLabel: 'Add note',
+    });
+    if (ok === null) return;
+    const supabase = getSupabaseClient();
+    if (!supabase) return;
+    const { error } = await supabase.rpc('admin_add_note', {
+      p_user_id: target.id,
+      p_note: ok,
+    });
+    if (error) {
+      setActionError(uiErrorMessage(error));
+      return;
+    }
+    setNotice(`Note added to ${name}.`);
+    await runAdminAction('add-note', () => {
+      return getNotes(target.id).then((notes) => {
+        setNotesByUser((prev) => {
+          const next = new Map(prev);
+          next.set(target.id, notes);
+          return next;
+        });
+      });
+    }, {
+      action: 'study_book_upload', // closest match; no dedicated note action
+      targetType: 'admin_note',
+      targetId: target.id,
+      targetLabel: `Note added to ${name}`,
+      detail: { noteLength: ok.length },
+    });
+  };
+
+  const editNote = async (note: AdminNote, noteText: string): Promise<void> => {
+    if (!noteText.trim()) {
+      setActionError('Note cannot be empty.');
+      return;
+    }
+    const supabase = getSupabaseClient();
+    if (!supabase) return;
+    const { error } = await supabase.rpc('admin_edit_note', {
+      p_note_id: note.id,
+      p_note: noteText.trim(),
+    });
+    if (error) {
+      setActionError(uiErrorMessage(error));
+      return;
+    }
+    setNotice('Note updated.');
+    await runAdminAction('edit-note', () => {
+      return getNotes(note.userId).then((notes) => {
+        setNotesByUser((prev) => {
+          const next = new Map(prev);
+          next.set(note.userId, notes);
+          return next;
+        });
+      });
+    }, {
+      action: 'study_book_upload',
+      targetType: 'admin_note',
+      targetId: note.id,
+      targetLabel: 'Note updated',
+      detail: { noteLength: noteText.length },
+    });
+  };
+
+  const deleteNote = async (note: AdminNote): Promise<void> => {
+    const ok = await confirm({
+      id: `delete-note-${note.id}`,
+      title: 'Delete this note?',
+      message: 'This cannot be undone.',
+      destructive: true,
+      confirmLabel: 'Delete note',
+    });
+    if (ok === null) return;
+    const supabase = getSupabaseClient();
+    if (!supabase) return;
+    const { error } = await supabase.rpc('admin_delete_note', { p_note_id: note.id });
+    if (error) {
+      setActionError(uiErrorMessage(error));
+      return;
+    }
+    setNotice('Note deleted.');
+    await runAdminAction('delete-note', () => {
+      return getNotes(note.userId).then((notes) => {
+        setNotesByUser((prev) => {
+          const next = new Map(prev);
+          next.set(note.userId, notes);
+          return next;
+        });
+      });
+    }, {
+      action: 'study_book_remove',
+      targetType: 'admin_note',
+      targetId: note.id,
+      targetLabel: 'Note deleted',
+    });
+  };
+
+  // ---------------------------------------------------------------------------
+  // Bulk actions
+  // ---------------------------------------------------------------------------
+
+  const bulkAction = async (
+    userIds: string[],
+    action: 'ban' | 'unban' | 'set_role_user' | 'set_role_admin',
+    reason?: string,
+  ): Promise<void> => {
+    if (userIds.length === 0) return;
+    const supabase = getSupabaseClient();
+    if (!supabase) return;
+    const { error } = await supabase.rpc('admin_bulk_action', {
+      p_user_ids: userIds,
+      p_action: action,
+      p_reason: reason ?? null,
+    });
+    if (error) {
+      setActionError(uiErrorMessage(error));
+      return;
+    }
+    setNotice(`Bulk ${action} completed for ${userIds.length} account(s).`);
+    await runAdminAction('bulk-action', () => loadCore(), {
+      action: action === 'ban' ? 'ban' : action === 'unban' ? 'unban' : 'role_change',
+      targetType: 'account',
+      targetId: null,
+      targetLabel: `${userIds.length} accounts`,
+      detail: { action, count: userIds.length, reason },
+    });
+  };
+
+  // ---------------------------------------------------------------------------
+  // Edit any message
+  // ---------------------------------------------------------------------------
+
+  const editMessage = async (message: AdminMessage, newBody: string): Promise<void> => {
+    if (!newBody.trim()) {
+      setActionError('Message cannot be empty.');
+      return;
+    }
+    const supabase = getSupabaseClient();
+    if (!supabase) return;
+    const { error } = await supabase.rpc('admin_edit_message', {
+      p_message_id: message.id,
+      p_body: newBody.trim(),
+    });
+    if (error) {
+      setActionError(uiErrorMessage(error));
+      return;
+    }
+    setNotice('Message edited.');
+    await runAdminAction('edit-message', () => loadMessages(), {
+      action: 'message_delete', // closest existing label
+      targetType: 'message',
+      targetId: message.id,
+      targetLabel: newBody.slice(0, 80),
+      detail: { previousBody: message.body, newBody: newBody.trim() },
+    });
+  };
+
+  // ---------------------------------------------------------------------------
+  // Export accounts CSV
+  // ---------------------------------------------------------------------------
+
+  const exportAccounts = useCallback(async () => {
+    const supabase = getSupabaseClient();
+    if (!supabase) return;
+    let from = 0;
+    const page = 500;
+    const rows: Array<Record<string, unknown>> = [];
+    while (rows.length < 5000) {
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('id, display_name, email, role, banned, ban_reason, created_at, updated_at')
+        .order('created_at', { ascending: false })
+        .range(from, from + page - 1);
+      if (error) return;
+      const pageRows = data ?? [];
+      if (!pageRows.length) break;
+      rows.push(...pageRows);
+      if (pageRows.length < page) break;
+      from += page;
+    }
+
+    const csvRows = rows.map((row) => ({
+      id: String(row.id),
+      display_name: row.display_name ?? '',
+      email: row.email ?? '',
+      role: row.role ?? '',
+      banned: Boolean(row.banned) ? 'Yes' : 'No',
+      ban_reason: row.ban_reason ?? '',
+      created_at: row.created_at ?? '',
+      updated_at: row.updated_at ?? '',
+    }));
+    const csv = toCsv(
+      ['id', 'display_name', 'email', 'role', 'banned', 'ban_reason', 'created_at', 'updated_at'],
+      csvRows,
+    );
+    downloadCsv(`admin-accounts-${new Date().toISOString().slice(0, 10)}.csv`, csv);
+  }, []);
+
+  // ---------------------------------------------------------------------------
+  // Set group draft
+  // ---------------------------------------------------------------------------
+
   const setGroupDraft = useCallback(
     (groupId: string, value: string) => {
       setGroupDraftsState((previous) => ({ ...previous, [groupId]: value }));
@@ -736,6 +1040,14 @@ export function useAdminConsole() {
     auditEntries,
     auditLoading,
     auditError,
+    // notes & stats
+    notesByUser,
+    systemStats,
+    statsLoading,
+    getNotes,
+    addNote,
+    editNote,
+    deleteNote,
     // actions
     loadAll,
     saveRules,
@@ -743,10 +1055,14 @@ export function useAdminConsole() {
     deleteGroup,
     removeMember,
     deleteMessage,
+    editMessage,
     sendPasswordReset,
     setBan: openBanDialog,
     banAccount,
     setRole,
+    bulkAction,
+    exportAccounts,
+    loadSystemStats,
     accountSort,
     setAccountSort,
     accountQuery,
