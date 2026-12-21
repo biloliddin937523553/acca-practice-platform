@@ -207,10 +207,50 @@ export interface ClassRules {
   updatedAt: string | null;
 }
 
+/** An emoji reaction on a direct message. */
+export interface MessageReaction {
+  messageId: string;
+  userId: string;
+  emoji: string;
+  createdAt: string;
+}
+
+/** Group conversation metadata. */
+export interface GroupInfo {
+  conversationId: string;
+  name: string;
+  description: string | null;
+  avatarUrl: string | null;
+  creatorId: string;
+  createdAt: string;
+  updatedAt: string;
+  memberCount: number;
+  participants: GroupParticipant[];
+}
+
+/** A participant in a group conversation. */
+export interface GroupParticipant {
+  userId: string;
+  displayName: string;
+  avatarUrl: string | null;
+  role: 'admin' | 'member';
+}
+
+/** A sticker from the catalog. */
+export interface Sticker {
+  id: string;
+  emoji: string;
+  fileName: string;
+  fileUrl: string;
+  mimeType: string;
+  fileSize: number;
+}
+
 /** Direct messaging types (Telegram-style 1:1 conversations). */
 
 export interface Conversation {
   id: string;
+  type: 'direct' | 'group';
   createdAt: string;
   updatedAt: string;
   participants: ConversationParticipant[];
@@ -218,12 +258,16 @@ export interface Conversation {
   unreadCount?: number;
   partnerName?: string | null;
   partnerAvatarUrl?: string | null;
+  groupInfo?: GroupInfo | null;
+  isPinned?: boolean;
+  isArchived?: boolean;
 }
 
 export interface ConversationParticipant {
   conversationId: string;
   userId: string;
   joinedAt: string;
+  role: 'admin' | 'member';
 }
 
 /** A resolved direct-message attachment (signed URL + file info). */

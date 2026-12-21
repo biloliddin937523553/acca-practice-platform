@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import Image from 'next/image';
 import { useCallback, useEffect, useState } from 'react';
-import { MessageCircle } from 'lucide-react';
+import { MessageCircle, Users, Pin, Archive } from 'lucide-react';
 import { useProgress } from '@/components/ProgressProvider';
 import {
   getConversations,
@@ -77,7 +77,14 @@ export function ConversationsList({
     return <p className="conversations-loading">Loading conversations…</p>;
   }
 
-  if (conversations.length === 0) {
+  // Separate pinned from unpinned, hide archived.
+  const active = conversations.filter((c) => !c.isArchived);
+  const pinned = active.filter((c) => c.isPinned);
+  const unpinned = active.filter((c) => !c.isPinned);
+
+  const me = currentUserId;
+
+  if (active.length === 0) {
     return (
       <div className="card empty-state">
         <span className="empty-icon empty-icon-good">
@@ -92,61 +99,103 @@ export function ConversationsList({
     );
   }
 
-  const me = currentUserId;
-
   return (
     <div className="conversations-list">
       <ul className="conversation-list">
-        {conversations.map((conv) => {
-          const other = conv.participants.find((p) => p.userId !== me);
-          const lastMsg = conv.lastMessage;
-          const isUnread = (conv.unreadCount ?? 0) > 0;
-          const otherId = other?.userId ?? '';
-          const partnerName = conv.partnerName ?? `User ${otherId.slice(0, 8)}`;
-          const partnerAvatar = conv.partnerAvatarUrl;
-
-          return (
-            <li key={conv.id} className={`conversation-item ${isUnread ? 'unread' : ''}`}>
-              <Link
-                href={`/messages/${conv.id}`}
-                className="conversation-link"
-              >
-                <div className="conversation-avatar">
-                  {partnerAvatar ? (
-                    <Image src={partnerAvatar} alt="" width={44} height={44} unoptimized />
-                  ) : (
-                    partnerName.charAt(0).toUpperCase()
-                  )}
-                  {isUnread ? (
-                    <span className="unread-badge" aria-hidden="true" />
-                  ) : null}
-                </div>
-                <div className="conversation-body">
-                  <div className="conversation-header">
-                    <span className="conversation-name">
-                      {partnerName}
-                    </span>
-                    <span className="conversation-time">
-                      {lastMsg
-                        ? new Date(lastMsg.createdAt).toLocaleTimeString([], {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })
-                        : new Date(conv.updatedAt).toLocaleDateString()}
-                    </span>
-                  </div>
-                  <span className="conversation-preview">
-                    {lastMsg?.attachmentId ? '📎 Attachment' : lastMsg?.body ?? 'No messages yet'}
-                  </span>
-                </div>
-                {isUnread ? (
-                  <span className="unread-count">{conv.unreadCount}</span>
-                ) : null}
-              </Link>
-            </li>
-          );
-        })}
+        {pinned.length > 0 && (
+          <li className="conversation-section">
+            <span className="conversation-section-title">Pinned</span>
+          </li>
+        )}
+        {pinned.map((conv) => (
+          <ConversationItem key={conv.id} conv={conv} me={me} isPinned={true} />
+        ))}
+        {unpinned.length > 0 && pinned.length > 0 && (
+          <li className="conversation-section">
+            <span className="conversation-section-title">Chats</span>
+          </li>
+        )}
+        {unpinned.map((conv) => (
+          <ConversationItem key={conv.id} conv={conv} me={me} isPinned={false} />
+        ))}
       </ul>
     </div>
+  );
+}
+
+function ConversationItem({
+  conv,
+  me,
+  isPinned,
+}: {
+  conv: Conversation;
+  me: string;
+  isPinned: boolean;
+}) {
+  const other = conv.participants.find((p) => p.userId !== me);
+  const lastMsg = conv.lastMessage;
+  const isUnread = (conv.unreadCount ?? 0) > 0;
+  const otherId = other?.userId ?? '';
+  const partnerName = conv.partnerName ?? `User ${otherId.slice(0, 8)}`;
+  const partnerAvatar = conv.partnerAvatarUrl;
+  const isGroup = conv.type === 'group';
+  const groupName = conv.groupInfo?.name ?? partnerName;
+  const groupAvatar = conv.groupInfo?.avatarUrl ?? partnerAvatar;
+  const memberCount = conv.groupInfo?.memberCount ?? conv.participants.length;
+
+  return (
+    <li key={conv.id} className={`conversation-item ${isUnread ? 'unread' : ''} ${isPinned ? 'pinned' : ''}`}>
+      <Link
+        href={`/messages/${conv.id}`}
+        className="conversation-link"
+      >
+        {isPinned && (
+          <span className="conversation-pin-badge" aria-hidden="true">
+            <Pin size={14} />
+            <span className="visually-hidden">Pinned</span>
+          </span>
+        )}
+        <div className="conversation-avatar">
+          {isGroup ? (
+            groupAvatar ? (
+              <Image src={groupAvatar} alt="" width={44} height={44} unoptimized />
+            ) : (
+              <span className="avatar-letter">{groupName.charAt(0).toUpperCase()}</span>
+            )
+          ) : (
+            partnerAvatar ? (
+              <Image src={partnerAvatar} alt="" width={44} height={44} unoptimized />
+            ) : (
+              <span className="avatar-letter">{partnerName.charAt(0).toUpperCase()}</span>
+            )
+          )}
+          {isUnread ? (
+            <span className="unread-badge" aria-hidden="true" />
+          ) : null}
+        </div>
+        <div className="conversation-body">
+          <div className="conversation-header">
+            <span className="conversation-name">
+              {isGroup ? groupName : partnerName}
+            </span>
+            <span className="conversation-time">
+              {lastMsg
+                ? new Date(lastMsg.createdAt).toLocaleTimeString([], {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })
+                : new Date(conv.updatedAt).toLocaleDateString()}
+            </span>
+          </div>
+          <span className="conversation-preview">
+            {isGroup ? `${memberCount} members · ` : ''}
+            {lastMsg?.attachmentId ? '📎 Attachment' : lastMsg?.body ?? 'No messages yet'}
+          </span>
+        </div>
+        {isUnread ? (
+          <span className="unread-count">{conv.unreadCount}</span>
+        ) : null}
+      </Link>
+    </li>
   );
 }

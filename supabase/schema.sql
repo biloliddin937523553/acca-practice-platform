@@ -1685,3 +1685,535 @@ grant execute on function public.mark_messages_read(uuid) to authenticated;
 grant execute on function public.create_message_attachment(uuid, text, text, text, integer) to authenticated;
 grant execute on function public.get_user_directory() to authenticated;
 
+
+-- ---------------------------------------------------------------------------
+-- Rich messaging: reactions, group conversations, stickers, voice messages
+-- ---------------------------------------------------------------------------
+
+-- Emoji reactions on messages. A user can react once per emoji per message.
+create table if not exists public.message_reactions (
+  message_id uuid not null references public.direct_messages (id) on delete cascade,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  emoji text not null check (char_length(trim(emoji)) between 1 and 10),
+  created_at timestamptz not null default now(),
+  primary key (message_id, user_id, emoji)
+);
+
+-- Group conversation metadata. One row per group conversation.
+create table if not exists public.group_conversation_meta (
+  conversation_id uuid primary key references public.conversations (id) on delete cascade,
+  name text not null check (char_length(trim(name)) between 1 and 100),
+  description text,
+  avatar_url text,
+  creator_id uuid not null references auth.users (id) on delete cascade,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+-- Sticker catalog (public read, admin write).
+create table if not exists public.stickers (
+  id uuid primary key default gen_random_uuid(),
+  emoji text not null,
+  file_name text not null,
+  file_url text not null,
+  mime_type text not null,
+  file_size integer not null check (file_size > 0),
+  created_at timestamptz not null default now()
+);
+
+-- Add conversation type (direct | group) and participant role (admin | member).
+alter table public.conversations add column if not exists type text not null default 'direct' check (type in ('direct', 'group'));
+alter table public.conversation_participants add column if not exists role text not null default 'member' check (role in ('admin', 'member'));
+
+create index if not exists message_reactions_message_idx on public.message_reactions (message_id);
+create index if not exists message_reactions_user_idx on public.message_reactions (user_id);
+create index if not exists conversations_type_idx on public.conversations (type);
+
+-- Enable RLS on new tables.
+alter table public.message_reactions enable row level security;
+alter table public.group_conversation_meta enable row level security;
+alter table public.stickers enable row level security;
+
+do $$
+declare
+  r record;
+begin
+  for r in
+    select schemaname, tablename, policyname
+    from pg_policies
+    where schemaname = 'public'
+      and tablename in ('message_reactions', 'group_conversation_meta', 'stickers')
+  loop
+    execute format('drop policy if exists %I on %I.%I', r.policyname, r.schemaname, r.tablename);
+  end loop;
+end
+$$;
+
+revoke all on table public.message_reactions from anon, authenticated;
+revoke all on table public.group_conversation_meta from anon, authenticated;
+revoke all on table public.stickers from anon, authenticated;
+
+grant select on table public.message_reactions to authenticated;
+grant insert on table public.message_reactions to authenticated;
+grant delete on table public.message_reactions to authenticated;
+
+grant select on table public.group_conversation_meta to authenticated;
+grant insert on table public.group_conversation_meta to authenticated;
+grant update (name, description, avatar_url, updated_at) on table public.group_conversation_meta to authenticated;
+
+grant select on table public.stickers to authenticated;
+grant insert on table public.stickers to authenticated;
+
+-- Reactions: participants of a conversation can read reactions on its messages.
+-- Only the reaction author can insert or delete their own reaction.
+drop policy if exists "message_reactions_select_participants" on public.message_reactions;
+create policy "message_reactions_select_participants"
+  on public.message_reactions for select
+  to authenticated
+  using (
+    exists (
+      select 1
+      from public.direct_messages m
+      join public.conversation_participants p on p.conversation_id = m.conversation_id
+      where m.id = message_reactions.message_id
+        and p.user_id = (select auth.uid())
+    )
+  );
+
+drop policy if exists "message_reactions_insert_own" on public.message_reactions;
+create policy "message_reactions_insert_own"
+  on public.message_reactions for insert
+  to authenticated
+  with check (
+    user_id = (select auth.uid())
+    and exists (
+      select 1
+      from public.direct_messages m
+      join public.conversation_participants p on p.conversation_id = m.conversation_id
+      where m.id = message_reactions.message_id
+        and p.user_id = (select auth.uid())
+    )
+  );
+
+drop policy if exists "message_reactions_delete_own" on public.message_reactions;
+create policy "message_reactions_delete_own"
+  on public.message_reactions for delete
+  to authenticated
+  using (user_id = (select auth.uid()));
+
+-- Group meta: participants can read. Admins (group creators) can update info.
+drop policy if exists "group_conversation_meta_select_participants" on public.group_conversation_meta;
+create policy "group_conversation_meta_select_participants"
+  on public.group_conversation_meta for select
+  to authenticated
+  using (
+    exists (
+      select 1
+      from public.conversation_participants p
+      where p.conversation_id = group_conversation_meta.conversation_id
+        and p.user_id = (select auth.uid())
+    )
+  );
+
+drop policy if exists "group_conversation_meta_insert_creator" on public.group_conversation_meta;
+create policy "group_conversation_meta_insert_creator"
+  on public.group_conversation_meta for insert
+  to authenticated
+  with check (creator_id = (select auth.uid()));
+
+drop policy if exists "group_conversation_meta_update_admin" on public.group_conversation_meta;
+create policy "group_conversation_meta_update_admin"
+  on public.group_conversation_meta for update
+  to authenticated
+  using (
+    creator_id = (select auth.uid())
+    or exists (
+      select 1
+      from public.conversation_participants p
+      where p.conversation_id = group_conversation_meta.conversation_id
+        and p.user_id = (select auth.uid())
+        and p.role = 'admin'
+    )
+  )
+  with check (
+    creator_id = (select auth.uid())
+    or exists (
+      select 1
+      from public.conversation_participants p
+      where p.conversation_id = group_conversation_meta.conversation_id
+        and p.user_id = (select auth.uid())
+        and p.role = 'admin'
+    )
+  );
+
+-- Stickers: everyone can read, only admins can insert.
+drop policy if exists "stickers_select_all" on public.stickers;
+create policy "stickers_select_all"
+  on public.stickers for select
+  to authenticated
+  using (true);
+
+drop policy if exists "stickers_insert_admin" on public.stickers;
+create policy "stickers_insert_admin"
+  on public.stickers for insert
+  to authenticated
+  with check (public.is_admin());
+
+-- ---------------------------------------------------------------------------
+-- RPC functions for rich messaging
+-- ---------------------------------------------------------------------------
+
+-- Toggle an emoji reaction on a message. Adding the same emoji again removes it.
+create or replace function public.toggle_message_reaction(p_message_id uuid, p_emoji text)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_me uuid := auth.uid();
+begin
+  if v_me is null then
+    raise exception 'You must be signed in.';
+  end if;
+
+  if public.is_banned() then
+    raise exception 'Your account is banned.';
+  end if;
+
+  -- Verify the user is a participant of the message's conversation.
+  if not exists (
+    select 1
+    from public.direct_messages m
+    join public.conversation_participants p on p.conversation_id = m.conversation_id
+    where m.id = p_message_id
+      and p.user_id = v_me
+  ) then
+    raise exception 'You are not a participant in this conversation.';
+  end if;
+
+  if char_length(trim(coalesce(p_emoji, ''))) < 1 then
+    raise exception 'Emoji is required.';
+  end if;
+
+  -- If the reaction already exists, remove it; otherwise add it.
+  if exists (
+    select 1
+    from public.message_reactions
+    where message_id = p_message_id
+      and user_id = v_me
+      and emoji = p_emoji
+  ) then
+    delete from public.message_reactions
+    where message_id = p_message_id
+      and user_id = v_me
+      and emoji = p_emoji;
+  else
+    insert into public.message_reactions (message_id, user_id, emoji)
+    values (p_message_id, v_me, p_emoji)
+    on conflict do nothing;
+  end if;
+end;
+$$;
+
+-- Get all reactions for a message (participants only).
+create or replace function public.get_message_reactions(p_message_id uuid)
+returns table (
+  message_id uuid,
+  user_id uuid,
+  emoji text,
+  created_at timestamptz
+)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select r.message_id, r.user_id, r.emoji, r.created_at
+  from public.message_reactions r
+  where r.message_id = p_message_id
+    and exists (
+      select 1
+      from public.direct_messages m
+      join public.conversation_participants p on p.conversation_id = m.conversation_id
+      where m.id = r.message_id
+        and p.user_id = (select auth.uid())
+    );
+$$;
+
+-- Create a group conversation with the given members. The caller becomes admin.
+create or replace function public.create_group_conversation(p_name text, p_member_ids uuid[])
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_me uuid := auth.uid();
+  v_conv uuid;
+begin
+  if v_me is null then
+    raise exception 'You must be signed in.';
+  end if;
+
+  if public.is_banned() then
+    raise exception 'Your account is banned.';
+  end if;
+
+  if char_length(trim(coalesce(p_name, ''))) < 1 or char_length(trim(p_name)) > 100 then
+    raise exception 'Group name is required (maximum 100 characters).';
+  end if;
+
+  -- Validate all members exist and are not banned.
+  if exists (
+    select 1 from unnest(p_member_ids) as uid
+    where not exists (select 1 from public.profiles where id = uid)
+  ) then
+    raise exception 'One or more members not found.';
+  end if;
+
+  if exists (
+    select 1 from unnest(p_member_ids) as uid
+    join public.profiles p on p.id = uid
+    where p.banned = true
+  ) then
+    raise exception 'One or more members are banned.';
+  end if;
+
+  -- Include the caller in the member list.
+  if not (v_me = any(p_member_ids)) then
+    p_member_ids := array_append(p_member_ids, v_me);
+  end if;
+
+  insert into public.conversations (type) values ('group') returning id into v_conv;
+
+  insert into public.group_conversation_meta (conversation_id, name, creator_id)
+  values (v_conv, trim(p_name), v_me);
+
+  insert into public.conversation_participants (conversation_id, user_id, role)
+  select v_conv, unnest(p_member_ids),
+    case when unnest(p_member_ids) = v_me then 'admin' else 'member' end;
+
+  return v_conv;
+end;
+$$;
+
+-- Add a member to a group conversation. Admin only.
+create or replace function public.add_group_member(p_conversation_id uuid, p_user_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_me uuid := auth.uid();
+begin
+  if v_me is null then
+    raise exception 'You must be signed in.';
+  end if;
+
+  if not exists (
+    select 1 from public.conversation_participants p
+    where p.conversation_id = p_conversation_id and p.user_id = v_me and p.role = 'admin'
+  ) then
+    raise exception 'Only a group admin can add members.';
+  end if;
+
+  if not exists (select 1 from public.profiles where id = p_user_id) then
+    raise exception 'User not found.';
+  end if;
+
+  if exists (
+    select 1 from public.profiles where id = p_user_id and banned = true
+  ) then
+    raise exception 'User is banned.';
+  end if;
+
+  insert into public.conversation_participants (conversation_id, user_id, role)
+  values (p_conversation_id, p_user_id, 'member')
+  on conflict do nothing;
+end;
+$$;
+
+-- Remove a member from a group conversation. Admin can remove anyone; user can remove self.
+create or replace function public.remove_group_member(p_conversation_id uuid, p_user_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_me uuid := auth.uid();
+  v_caller_role text;
+begin
+  if v_me is null then
+    raise exception 'You must be signed in.';
+  end if;
+
+  select role into v_caller_role
+  from public.conversation_participants
+  where conversation_id = p_conversation_id and user_id = v_me;
+
+  if v_caller_role is null then
+    raise exception 'You are not a participant in this conversation.';
+  end if;
+
+  if p_user_id <> v_me and v_caller_role <> 'admin' then
+    raise exception 'Only a group admin can remove other members.';
+  end if;
+
+  delete from public.conversation_participants
+  where conversation_id = p_conversation_id and user_id = p_user_id;
+
+  -- If the group is now empty, delete the conversation and meta.
+  if not exists (
+    select 1 from public.conversation_participants where conversation_id = p_conversation_id
+  ) then
+    delete from public.group_conversation_meta where conversation_id = p_conversation_id;
+    delete from public.conversations where id = p_conversation_id;
+  end if;
+end;
+$$;
+
+-- Update group info (name, description, avatar). Admin only.
+create or replace function public.update_group_info(
+  p_conversation_id uuid,
+  p_name text,
+  p_description text,
+  p_avatar_url text
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_me uuid := auth.uid();
+begin
+  if v_me is null then
+    raise exception 'You must be signed in.';
+  end if;
+
+  if not exists (
+    select 1 from public.conversation_participants p
+    where p.conversation_id = p_conversation_id
+      and p.user_id = v_me
+      and p.role = 'admin'
+  ) then
+    raise exception 'Only a group admin can update group info.';
+  end if;
+
+  update public.group_conversation_meta
+  set name = coalesce(nullif(trim(p_name), ''), name),
+      description = p_description,
+      avatar_url = p_avatar_url,
+      updated_at = now()
+  where conversation_id = p_conversation_id;
+end;
+$$;
+
+-- Get group info + participant list for a conversation.
+create or replace function public.get_group_info(p_conversation_id uuid)
+returns table (
+  conversation_id uuid,
+  name text,
+  description text,
+  avatar_url text,
+  creator_id uuid,
+  created_at timestamptz,
+  updated_at timestamptz,
+  member_count integer,
+  participants jsonb
+)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select
+    m.conversation_id,
+    m.name,
+    m.description,
+    m.avatar_url,
+    m.creator_id,
+    m.created_at,
+    m.updated_at,
+    (select count(*) from public.conversation_participants p where p.conversation_id = m.conversation_id) as member_count,
+    (
+      select coalesce(jsonb_agg(
+        jsonb_build_object(
+          'user_id', p.user_id,
+          'display_name', pr.display_name,
+          'avatar_url', pr.avatar_url,
+          'role', p.role
+        )
+        order by p.role = 'admin' desc, pr.display_name
+      ), '[]'::jsonb)
+      from public.conversation_participants p
+      join public.profiles pr on pr.id = p.user_id
+      where p.conversation_id = m.conversation_id
+    ) as participants
+  from public.group_conversation_meta m
+  where m.conversation_id = p_conversation_id;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Storage buckets: chat-attachments (add audio), stickers (public)
+-- ---------------------------------------------------------------------------
+
+-- Extend chat-attachments to allow audio files alongside images/PDF.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('chat-attachments', 'chat-attachments', false, 20971520, array[
+  'image/jpeg', 'image/png', 'image/gif', 'image/webp',
+  'application/pdf',
+  'audio/ogg', 'audio/mpeg', 'audio/wav', 'audio/mp4', 'audio/webm'
+])
+on conflict (id) do update
+  set public = false,
+      file_size_limit = 20971520,
+      allowed_mime_types = array[
+        'image/jpeg', 'image/png', 'image/gif', 'image/webp',
+        'application/pdf',
+        'audio/ogg', 'audio/mpeg', 'audio/wav', 'audio/mp4', 'audio/webm'
+      ];
+
+-- Public stickers bucket.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('stickers', 'stickers', true, 1048576, array['image/png', 'image/webp', 'image/gif', 'image/jpeg'])
+on conflict (id) do update
+  set public = true,
+      file_size_limit = 1048576,
+      allowed_mime_types = array['image/png', 'image/webp', 'image/gif', 'image/jpeg'];
+
+drop policy if exists "stickers_select_public" on storage.objects;
+create policy "stickers_select_public"
+  on storage.objects for select
+  to anon, authenticated
+  using (bucket_id = 'stickers');
+
+drop policy if exists "stickers_insert_admin" on storage.objects;
+create policy "stickers_insert_admin"
+  on storage.objects for insert
+  to authenticated
+  with check (bucket_id = 'stickers' and public.is_admin());
+
+-- ---------------------------------------------------------------------------
+-- Function execute privileges for new RPCs
+-- ---------------------------------------------------------------------------
+
+revoke all on function public.toggle_message_reaction(uuid, text) from public, anon, authenticated;
+revoke all on function public.get_message_reactions(uuid) from public, anon, authenticated;
+revoke all on function public.create_group_conversation(text, uuid[]) from public, anon, authenticated;
+revoke all on function public.add_group_member(uuid, uuid) from public, anon, authenticated;
+revoke all on function public.remove_group_member(uuid, uuid) from public, anon, authenticated;
+revoke all on function public.update_group_info(uuid, text, text, text) from public, anon, authenticated;
+revoke all on function public.get_group_info(uuid) from public, anon, authenticated;
+
+grant execute on function public.toggle_message_reaction(uuid, text) to authenticated;
+grant execute on function public.get_message_reactions(uuid) to authenticated;
+grant execute on function public.create_group_conversation(text, uuid[]) to authenticated;
+grant execute on function public.add_group_member(uuid, uuid) to authenticated;
+grant execute on function public.remove_group_member(uuid, uuid) to authenticated;
+grant execute on function public.update_group_info(uuid, text, text, text) to authenticated;
+grant execute on function public.get_group_info(uuid) to authenticated;
+

@@ -6,7 +6,10 @@ import type {
   Conversation,
   ConversationParticipant,
   DirectMessage,
+  GroupInfo,
+  MessageReaction,
   ProfileRow,
+  Sticker,
 } from '@/types';
 
 /** Returns the supabase client, or throws if not configured. */
@@ -92,7 +95,7 @@ export async function getConversations(): Promise<Conversation[]> {
   const client = requireSupabase();
   const { data: convs, error: convError } = await client
     .from('conversations')
-    .select('id, created_at, updated_at')
+    .select('id, type, created_at, updated_at')
     .order('updated_at', { ascending: false });
 
   if (convError) throw convError;
@@ -105,7 +108,7 @@ export async function getConversations(): Promise<Conversation[]> {
   // Fetch participants
   const { data: participants, error: partError } = await client
     .from('conversation_participants')
-    .select('conversation_id, user_id, joined_at')
+    .select('conversation_id, user_id, joined_at, role')
     .in('conversation_id', conversationIds);
 
   if (partError) throw partError;
@@ -148,6 +151,7 @@ export async function getConversations(): Promise<Conversation[]> {
       conversationId: p.conversation_id,
       userId: p.user_id,
       joinedAt: p.joined_at,
+      role: p.role,
     });
     participantMap.set(p.conversation_id, list);
   }
@@ -172,6 +176,31 @@ export async function getConversations(): Promise<Conversation[]> {
     if (r.user_id === me.id) readReceiptSet.add(r.message_id);
   }
 
+  // Fetch group info for group conversations.
+  const groupIds = (convs ?? [])
+    .filter((c) => c.type === 'group')
+    .map((c) => c.id);
+  const groupMap = new Map<string, GroupInfo>();
+  if (groupIds.length > 0) {
+    for (const gid of groupIds) {
+      const { data: gi } = await client.rpc('get_group_info', { p_conversation_id: gid });
+      if (gi && Array.isArray(gi) && gi[0]) {
+        const row = gi[0];
+        groupMap.set(gid, {
+          conversationId: gid,
+          name: row.name,
+          description: row.description ?? null,
+          avatarUrl: row.avatar_url ?? null,
+          creatorId: row.creator_id,
+          createdAt: row.created_at,
+          updatedAt: row.updated_at,
+          memberCount: row.member_count ?? 0,
+          participants: row.participants ?? [],
+        });
+      }
+    }
+  }
+
   const conversations: Conversation[] = [];
   for (const c of (convs ?? [])) {
     const parts = participantMap.get(c.id) ?? [];
@@ -186,6 +215,7 @@ export async function getConversations(): Promise<Conversation[]> {
 
     conversations.push({
       id: c.id,
+      type: c.type as 'direct' | 'group',
       createdAt: c.created_at,
       updatedAt: c.updated_at,
       participants: parts,
@@ -201,8 +231,9 @@ export async function getConversations(): Promise<Conversation[]> {
           }
         : undefined,
       unreadCount,
-      partnerName: otherProfile?.display_name ?? otherProfile?.avatar_url ?? null,
-      partnerAvatarUrl: otherProfile?.avatar_url ?? null,
+      partnerName: c.type === 'group' ? undefined : otherProfile?.display_name ?? null,
+      partnerAvatarUrl: c.type === 'group' ? undefined : otherProfile?.avatar_url ?? null,
+      groupInfo: c.type === 'group' ? groupMap.get(c.id) ?? null : null,
     });
   }
 
@@ -453,6 +484,156 @@ export function getAvatarPublicUrl(storagePath: string): string {
   const client = requireSupabase();
   const { data } = client.storage.from('avatars').getPublicUrl(storagePath);
   return data.publicUrl;
+}
+
+/** Toggles an emoji reaction on a message (add if missing, remove if present). */
+export async function toggleMessageReaction(messageId: string, emoji: string): Promise<void> {
+  const client = requireSupabase();
+  const { error } = await client.rpc('toggle_message_reaction', {
+    p_message_id: messageId,
+    p_emoji: emoji,
+  });
+  if (error) throw error;
+}
+
+/** Gets all reactions for a message. */
+export async function getMessageReactions(messageId: string): Promise<MessageReaction[]> {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('get_message_reactions', {
+    p_message_id: messageId,
+  });
+  if (error) throw error;
+  return ((data ?? []) as Array<Record<string, unknown>>).map((r) => ({
+    messageId: String(r.message_id),
+    userId: String(r.user_id),
+    emoji: String(r.emoji),
+    createdAt: String(r.created_at),
+  }));
+}
+
+/** Creates a group conversation with the given members. Returns the conversation id. */
+export async function createGroupConversation(name: string, memberIds: string[]): Promise<string> {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('create_group_conversation', {
+    p_name: name,
+    p_member_ids: memberIds,
+  });
+  if (error) throw error;
+  return data as string;
+}
+
+/** Adds a member to a group conversation (admin only). */
+export async function addGroupMember(conversationId: string, userId: string): Promise<void> {
+  const client = requireSupabase();
+  const { error } = await client.rpc('add_group_member', {
+    p_conversation_id: conversationId,
+    p_user_id: userId,
+  });
+  if (error) throw error;
+}
+
+/** Removes a member from a group conversation (admin or self-leave). */
+export async function removeGroupMember(conversationId: string, userId: string): Promise<void> {
+  const client = requireSupabase();
+  const { error } = await client.rpc('remove_group_member', {
+    p_conversation_id: conversationId,
+    p_user_id: userId,
+  });
+  if (error) throw error;
+}
+
+/** Updates group info (name, description, avatar). Admin only. */
+export async function updateGroupInfo(
+  conversationId: string,
+  name: string,
+  description: string | null,
+  avatarUrl: string | null,
+): Promise<void> {
+  const client = requireSupabase();
+  const { error } = await client.rpc('update_group_info', {
+    p_conversation_id: conversationId,
+    p_name: name,
+    p_description: description,
+    p_avatar_url: avatarUrl,
+  });
+  if (error) throw error;
+}
+
+/** Gets group info + participant list for a conversation. */
+export async function getGroupInfo(conversationId: string): Promise<GroupInfo | null> {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('get_group_info', {
+    p_conversation_id: conversationId,
+  });
+  if (error) throw error;
+  const row = (data ?? [])[0];
+  if (!row) return null;
+  return {
+    conversationId: String(row.conversation_id),
+    name: row.name,
+    description: row.description ?? null,
+    avatarUrl: row.avatar_url ?? null,
+    creatorId: String(row.creator_id),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    memberCount: row.member_count ?? 0,
+    participants: row.participants ?? [],
+  };
+}
+
+/** Uploads a voice message recording and sends it as an attachment. Returns the message id. */
+export async function uploadVoiceMessage(
+  conversationId: string,
+  audioBlob: Blob,
+  fileName: string,
+): Promise<string> {
+  const client = requireSupabase();
+  const me = (await client.auth.getUser()).data.user;
+  if (!me) throw new Error('Not signed in.');
+
+  const storagePath = `conversations/${conversationId}/${Date.now()}.ogg`;
+
+  const { error: uploadError } = await client.storage
+    .from('chat-attachments')
+    .upload(storagePath, audioBlob, {
+      contentType: 'audio/ogg',
+      upsert: false,
+    });
+
+  if (uploadError) throw uploadError;
+
+  const { data, error: attachError } = await client.rpc('create_message_attachment', {
+    p_conversation_id: conversationId,
+    p_storage_path: storagePath,
+    p_file_name: fileName,
+    p_mime_type: 'audio/ogg',
+    p_file_size: audioBlob.size,
+  });
+
+  if (attachError) throw attachError;
+
+  const messageId = await sendMessageWithAttachment(conversationId, data as string, null);
+  return messageId;
+}
+
+/** Fetches the sticker catalog. */
+export async function getStickers(): Promise<Sticker[]> {
+  const client = requireSupabase();
+  const { data, error } = await client
+    .from('stickers')
+    .select('id, emoji, file_name, file_url, mime_type, file_size')
+    .order('created_at', { ascending: true });
+
+  if (error) throw error;
+
+  return ((data ?? []) as Array<Record<string, unknown>>).map((r) => ({
+    id: String(r.id),
+    emoji: String(r.emoji),
+    fileName: String(r.file_name),
+    fileUrl: String(r.file_url),
+    mimeType: String(r.mime_type),
+    fileSize: Number(r.file_size),
+  }));
 }
 
 export { uiErrorMessage };

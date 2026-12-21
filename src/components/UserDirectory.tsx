@@ -2,11 +2,12 @@
 
 import Image from 'next/image';
 import { memo, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { Search } from 'lucide-react';
+import { Search, UserPlus } from 'lucide-react';
 import { useProgress } from '@/components/ProgressProvider';
 import {
   getUserDirectory,
   getOrCreateConversation,
+  createGroupConversation,
   uiErrorMessage,
 } from '@/lib/messaging';
 import { getSupabaseClient } from '@/lib/supabase/client';
@@ -75,6 +76,10 @@ export function UserDirectory({
   const [search, setSearch] = useState('');
   const [startingWith, setStartingWith] = useState<string | null>(null);
   const [onlineIds, setOnlineIds] = useState<Set<string>>(new Set());
+  const [creatingGroup, setCreatingGroup] = useState(false);
+  const [groupName, setGroupName] = useState('');
+  const [selectedMembers, setSelectedMembers] = useState<Set<string>>(new Set());
+  const [groupCreating, setGroupCreating] = useState(false);
   const presenceRef = useRef<ReturnType<NonNullable<ReturnType<typeof getSupabaseClient>>['channel']> | null>(null);
 
   const loadUsers = useCallback(async () => {
@@ -159,6 +164,41 @@ export function UserDirectory({
     );
   }
 
+  const handleCreateGroup = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!groupName.trim()) {
+      setError('Group name is required.');
+      return;
+    }
+    const memberIds = Array.from(selectedMembers);
+    if (memberIds.length === 0) {
+      setError('Select at least one member.');
+      return;
+    }
+    setGroupCreating(true);
+    setError(null);
+    try {
+      const convId = await createGroupConversation(groupName.trim(), memberIds);
+      setCreatingGroup(false);
+      setGroupName('');
+      setSelectedMembers(new Set());
+      onStartChat(convId, groupName.trim());
+    } catch (caught) {
+      setError(uiErrorMessage(caught));
+    } finally {
+      setGroupCreating(false);
+    }
+  };
+
+  const handleToggleMember = (userId: string) => {
+    setSelectedMembers((prev) => {
+      const next = new Set(prev);
+      if (next.has(userId)) next.delete(userId);
+      else next.add(userId);
+      return next;
+    });
+  };
+
   const handleSearch = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setSearch((event.currentTarget.elements.namedItem('q') as HTMLInputElement | null)?.value ?? '');
@@ -166,17 +206,75 @@ export function UserDirectory({
 
   return (
     <div className="user-directory">
-      <form className="directory-search" onSubmit={handleSearch}>
-        <Search size={18} aria-hidden="true" />
-        <input
-          name="q"
-          className="input"
-          type="search"
-          value={search}
-          placeholder="Search users…"
-          onChange={(event) => setSearch(event.target.value)}
-        />
-      </form>
+      {creatingGroup ? (
+        <div className="directory-group-create">
+          <h3 className="directory-group-create-title">New group chat</h3>
+          <form className="directory-group-create-form" onSubmit={handleCreateGroup}>
+            <div className="directory-group-field">
+              <label>Group name</label>
+              <input
+                className="input"
+                type="text"
+                value={groupName}
+                onChange={(e) => setGroupName(e.target.value)}
+                placeholder="e.g. Study Group FR"
+                maxLength={100}
+                autoFocus
+              />
+            </div>
+            <div className="directory-group-members">
+              <label>Select members</label>
+              <div className="directory-group-member-list">
+                {filtered.map((u) => (
+                  <label key={u.id} className="directory-group-member-item">
+                    <input
+                      type="checkbox"
+                      checked={selectedMembers.has(u.id) || u.id === currentUserId}
+                      onChange={() => handleToggleMember(u.id)}
+                      disabled={u.id === currentUserId}
+                    />
+                    <span className="directory-group-member-name">
+                      {u.displayName}{u.id === currentUserId ? ' (you)' : ''}
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </div>
+            <div className="directory-group-actions">
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => {
+                setCreatingGroup(false);
+                setGroupName('');
+                setSelectedMembers(new Set());
+              }}>
+                Cancel
+              </button>
+              <button type="submit" className="btn btn-primary btn-sm" disabled={groupCreating || !groupName.trim() || selectedMembers.size === 0}>
+                {groupCreating ? 'Creating…' : 'Create group'}
+              </button>
+            </div>
+          </form>
+        </div>
+      ) : (
+        <>
+          <div className="directory-header">
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => setCreatingGroup(true)}>
+              <UserPlus size={16} aria-hidden="true" />
+              New group chat
+            </button>
+          </div>
+          <form className="directory-search" onSubmit={handleSearch}>
+            <Search size={18} aria-hidden="true" />
+            <input
+              name="q"
+              className="input"
+              type="search"
+              value={search}
+              placeholder="Search users…"
+              onChange={(event) => setSearch(event.target.value)}
+            />
+          </form>
+        </>
+      )}
 
       {error ? (
         <div className="banner banner-error" role="alert">

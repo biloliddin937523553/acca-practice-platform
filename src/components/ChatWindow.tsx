@@ -1,6 +1,6 @@
 'use client';
 
-/* eslint-disable @next/next/no-img-element -- dynamic signed/blob URLs (avatars, message attachments, lightbox) render correctly as native <img>; next/image would require remote patterns and fixed dimensions. */
+/* eslint-disable @next/next/no-img-element -- dynamic signed/blob URLs (avatars, message attachments, lightbox) render correctly as native ; next/image would require remote patterns and fixed dimensions. */
 
 import Link from 'next/link';
 import {
@@ -21,10 +21,12 @@ import {
   Check,
   CheckCheck,
   FileText,
+  MessageCircle,
   Paperclip,
   Pencil,
   Reply,
   Send,
+  Smile,
   Trash2,
   XCircle,
 } from 'lucide-react';
@@ -38,24 +40,36 @@ import {
   resolveAttachmentUrls,
   sendMessageWithAttachment,
   sendTextMessage,
+  toggleMessageReaction,
+  getMessageReactions,
+  uploadVoiceMessage,
+  getStickers,
   uiErrorMessage,
   uploadAndAttachFile,
 } from '@/lib/messaging';
-import type { DirectMessage } from '@/types';
+import type { DirectMessage, GroupInfo, MessageReaction, Sticker } from '@/types';
+import { MessageReactions } from '@/components/MessageReactions';
+import { StickerPicker } from '@/components/StickerPicker';
+import { VoiceRecorder } from '@/components/VoiceRecorder';
+import { GroupInfoPanel } from '@/components/GroupInfoPanel';
+import { ChatHeader } from '@/components/ChatHeader';
 
 interface ChatWindowProps {
   conversationId: string;
-  partnerName: string;
+  type: 'direct' | 'group';
+  partnerName: string | null;
   partnerAvatarUrl?: string | null;
+  groupInfo: GroupInfo | null;
+  myUserId: string;
 }
 
 type MessageStatus = 'sent' | 'read' | 'received';
 
 interface PendingAttachment {
   file: File;
-  /** Local object URL for images (preview). null for non-images. */
   preview: string | null;
   isImage: boolean;
+  isAudio: boolean;
 }
 
 interface MessageItemProps {
@@ -67,9 +81,13 @@ interface MessageItemProps {
   status: MessageStatus;
   replyTo: DirectMessage | null;
   actionsOpen: boolean;
-  onAction: (messageId: string, action: 'reply' | 'edit' | 'delete') => void;
+  onAction: (messageId: string, action: 'reply' | 'edit' | 'delete' | 'react') => void;
   onToggleActions: (messageId: string) => void;
   onOpenImage: (url: string) => void;
+  reactions: MessageReaction[];
+  onReactionToggle: (emoji: string) => void;
+  reactionsOpen: Record<string, boolean>;
+  onToggleReactions: (messageId: string) => void;
 }
 
 function formatTime(iso: string): string {
@@ -88,10 +106,20 @@ function snippet(text: string | null | undefined, fallback = 'Attachment'): stri
   return cleaned.length > 120 ? `${cleaned.slice(0, 120)}…` : cleaned;
 }
 
-const MessageItem = memo(({ msg, partnerName, me, dayBreak, sameSender, status, replyTo, actionsOpen, onAction, onToggleActions, onOpenImage }: MessageItemProps) => {
+const MessageItem = memo(({ msg, partnerName, me, dayBreak, sameSender, status, replyTo, actionsOpen, onAction, onToggleActions, onOpenImage, reactions, onReactionToggle, reactionsOpen, onToggleReactions }: MessageItemProps) => {
   const own = status !== 'received';
   const attachment = msg.attachment ?? null;
   const isImage = attachment?.mimeType.startsWith('image/') ?? false;
+  const isAudio = attachment?.mimeType.startsWith('audio/') ?? false;
+  const myReactions = reactions.filter((r) => r.userId === me).map((r) => r.emoji);
+  const reactionMap = new Map<string, { count: number; users: string[]; mine: boolean }>();
+  for (const r of reactions) {
+    const entry = reactionMap.get(r.emoji) ?? { count: 0, users: [], mine: false };
+    entry.count += 1;
+    entry.users.push(r.userId);
+    if (r.userId === me) entry.mine = true;
+    reactionMap.set(r.emoji, entry);
+  }
 
   return (
     <div className={`chat-message ${status}`} data-message-id={msg.id}>
@@ -110,6 +138,9 @@ const MessageItem = memo(({ msg, partnerName, me, dayBreak, sameSender, status, 
         <div className="message-actions" role="toolbar" aria-label="Message actions">
           <button type="button" className="message-action-btn" onClick={() => onAction(msg.id, 'reply')} title="Reply">
             <Reply size={15} aria-hidden="true" />
+          </button>
+          <button type="button" className="message-action-btn" onClick={() => onAction(msg.id, 'react')} title="React">
+            <Smile size={15} aria-hidden="true" />
           </button>
           {own ? (
             <button type="button" className="message-action-btn" onClick={() => onAction(msg.id, 'edit')} title="Edit">
@@ -146,6 +177,14 @@ const MessageItem = memo(({ msg, partnerName, me, dayBreak, sameSender, status, 
             >
               <img className="message-image" src={attachment.url} alt={attachment.fileName} loading="lazy" />
             </button>
+          ) : isAudio ? (
+            <div className="message-audio">
+              <audio className="message-audio-element" src={attachment.url} preload="none" />
+              <button type="button" className="message-audio-btn" onClick={(e) => { e.stopPropagation(); }}>
+                <MessageCircle size={18} aria-hidden="true" />
+                <span className="message-audio-label">Voice message</span>
+              </button>
+            </div>
           ) : (
             <a
               className="message-file-card"
@@ -176,6 +215,31 @@ const MessageItem = memo(({ msg, partnerName, me, dayBreak, sameSender, status, 
             </span>
           ) : null}
         </div>
+
+        {reactionsOpen[msg.id] ? (
+          <div className="message-reactions-row">
+            {Array.from(reactionMap.entries()).map(([emoji, entry]) => (
+              <button
+                key={emoji}
+                type="button"
+                className={`message-reaction-bubble${entry.mine ? ' message-reaction-bubble-mine' : ''}`}
+                onClick={() => onReactionToggle(emoji)}
+                title={entry.users.join(', ')}
+              >
+                <span className="message-reaction-emoji">{emoji}</span>
+                <span className="message-reaction-count">{entry.count}</span>
+              </button>
+            ))}
+            <button
+              type="button"
+              className="message-reaction-add"
+              onClick={() => onToggleReactions(msg.id)}
+              title="Add reaction"
+            >
+              <Smile size={14} aria-hidden="true" />
+            </button>
+          </div>
+        ) : null}
       </div>
     </div>
   );
@@ -183,8 +247,15 @@ const MessageItem = memo(({ msg, partnerName, me, dayBreak, sameSender, status, 
 
 MessageItem.displayName = 'MessageItem';
 
-export function ChatWindow({ conversationId, partnerName, partnerAvatarUrl }: ChatWindowProps) {
-  const { ready, supabaseEnabled, user, displayName } = useProgress();
+export function ChatWindow({
+  conversationId,
+  type,
+  partnerName,
+  partnerAvatarUrl,
+  groupInfo,
+  myUserId,
+}: ChatWindowProps) {
+  const { ready, supabaseEnabled, user, displayName: progressDisplayName } = useProgress();
   const [messages, setMessages] = useState<DirectMessage[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -202,6 +273,12 @@ export function ChatWindow({ conversationId, partnerName, partnerAvatarUrl }: Ch
   const [isDragging, setIsDragging] = useState(false);
   const [showScrollBtn, setShowScrollBtn] = useState(false);
   const [readMessageIds, setReadMessageIds] = useState<Set<string>>(new Set());
+  const [reactionsMap, setReactionsMap] = useState<Map<string, MessageReaction[]>>(new Map());
+  const [reactionsOpen, setReactionsOpen] = useState<Record<string, boolean>>({});
+  const [stickerPickerOpen, setStickerPickerOpen] = useState(false);
+  const [voiceRecorderOpen, setVoiceRecorderOpen] = useState(false);
+  const [groupInfoPanelOpen, setGroupInfoPanelOpen] = useState(false);
+  const [stickers, setStickers] = useState<Sticker[]>([]);
 
   const listRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -228,7 +305,6 @@ export function ChatWindow({ conversationId, partnerName, partnerAvatarUrl }: Ch
     }
   }, [scrollToBottom]);
 
-  // Auto-grow the compose textarea.
   useEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
@@ -247,9 +323,9 @@ export function ChatWindow({ conversationId, partnerName, partnerAvatarUrl }: Ch
 
   const handleTyping = useCallback(() => {
     const channel = channelRef.current;
-    if (!channel || !user || !displayName) return;
+    if (!channel || !user || !progressDisplayName) return;
     if (draft.length > 0) {
-      channel.send({ type: 'broadcast', event: 'typing', payload: { userId: user.id, userName: displayName, conversationId } });
+      channel.send({ type: 'broadcast', event: 'typing', payload: { userId: user.id, userName: progressDisplayName, conversationId } });
       const existing = typingTimeoutRef.current.get(user.id);
       if (existing) clearTimeout(existing);
       const timeout = setTimeout(() => {
@@ -265,7 +341,7 @@ export function ChatWindow({ conversationId, partnerName, partnerAvatarUrl }: Ch
       if (existing) clearTimeout(existing);
       typingTimeoutRef.current.delete(user.id);
     }
-  }, [conversationId, displayName, user, draft.length]);
+  }, [conversationId, progressDisplayName, user, draft.length]);
 
   const loadMessages = useCallback(async (opts?: { scrollToBottom?: boolean }) => {
     setLoading(true);
@@ -309,7 +385,6 @@ export function ChatWindow({ conversationId, partnerName, partnerAvatarUrl }: Ch
     }
   }, [conversationId, loadingOlder, hasMoreMessages, messages]);
 
-  // Restore scroll position after older messages are prepended.
   useEffect(() => {
     const restore = restoreScrollRef.current;
     if (!restore) return;
@@ -320,13 +395,11 @@ export function ChatWindow({ conversationId, partnerName, partnerAvatarUrl }: Ch
     restoreScrollRef.current = null;
   }, [messages]);
 
-  // Upsert a message by id (used by realtime and optimistic text sends).
   const upsertMessage = useCallback((incoming: DirectMessage) => {
     setMessages((prev) => {
       const idx = prev.findIndex((m) => m.id === incoming.id);
       if (idx >= 0) {
         const copy = [...prev];
-        // Revoke a leaked blob preview when replacing with a signed URL.
         const old = copy[idx];
         if (old?.attachment?.url.startsWith('blob:') && incoming.attachment?.url && !incoming.attachment.url.startsWith('blob:')) {
           URL.revokeObjectURL(old.attachment.url);
@@ -350,8 +423,6 @@ export function ChatWindow({ conversationId, partnerName, partnerAvatarUrl }: Ch
         const file = pending.file;
         const attachmentId = await uploadAndAttachFile(conversationId, file);
         const messageId = await sendMessageWithAttachment(conversationId, attachmentId, text || null, replyingTo?.id ?? null);
-        // Optimistic echo with the local preview; realtime replaces it with the
-        // signed URL and revokes the blob (see upsertMessage).
         upsertMessage({
           id: messageId,
           conversationId,
@@ -367,7 +438,6 @@ export function ChatWindow({ conversationId, partnerName, partnerAvatarUrl }: Ch
         setPending(null);
       } else {
         const id = await sendTextMessage(conversationId, text, replyingTo?.id ?? null);
-        // Optimistic echo so the sender sees instantly; realtime will reconcile by id.
         upsertMessage({
           id,
           conversationId,
@@ -392,13 +462,15 @@ export function ChatWindow({ conversationId, partnerName, partnerAvatarUrl }: Ch
   const handleFileSelect = useCallback((file: File | undefined | null) => {
     if (!file) return;
     const isImage = file.type.startsWith('image/');
-    const allowed = isImage || file.type === 'application/pdf';
+    const isAudio = file.type.startsWith('audio/');
+    const allowed = isImage || file.type === 'application/pdf' || isAudio;
     if (!allowed) {
-      setError('Only images and PDF files can be attached.');
+      setError('Only images, PDF, and audio files can be attached.');
       return;
     }
-    if (file.size > 10 * 1024 * 1024) {
-      setError('File must be 10 MB or smaller.');
+    const maxSize = isAudio ? 20 * 1024 * 1024 : 10 * 1024 * 1024;
+    if (file.size > maxSize) {
+      setError('File too large.');
       return;
     }
     setPending((prev) => {
@@ -406,6 +478,7 @@ export function ChatWindow({ conversationId, partnerName, partnerAvatarUrl }: Ch
       return {
         file,
         isImage,
+        isAudio,
         preview: isImage ? URL.createObjectURL(file) : null,
       };
     });
@@ -452,7 +525,7 @@ export function ChatWindow({ conversationId, partnerName, partnerAvatarUrl }: Ch
     textareaRef.current?.focus();
   }, []);
 
-  const requestAction = useCallback((messageId: string, action: 'reply' | 'edit' | 'delete') => {
+  const requestAction = useCallback((messageId: string, action: 'reply' | 'edit' | 'delete' | 'react') => {
     if (action === 'reply') {
       const target = messages.find((m) => m.id === messageId);
       if (target) startReply(target);
@@ -473,11 +546,15 @@ export function ChatWindow({ conversationId, partnerName, partnerAvatarUrl }: Ch
           })
           .catch((caught) => setError(uiErrorMessage(caught)));
       }
+      return;
+    }
+    if (action === 'react') {
+      setReactionsOpen((prev) => ({ ...prev, [messageId]: !prev[messageId] }));
+      return;
     }
   }, [messages, fetchReadStatus, startEdit, startReply]);
 
-  // Stable action dispatcher so memoized MessageItem stays cheap.
-  const handleAction = useCallback((messageId: string, action: 'reply' | 'edit' | 'delete') => {
+  const handleAction = useCallback((messageId: string, action: 'reply' | 'edit' | 'delete' | 'react') => {
     requestAction(messageId, action);
   }, [requestAction]);
 
@@ -504,10 +581,70 @@ export function ChatWindow({ conversationId, partnerName, partnerAvatarUrl }: Ch
     setEditingText('');
   }, []);
 
-  // Subscribe to realtime inserts/deletes + typing.
+  const handleReactionToggle = useCallback(async (messageId: string, emoji: string) => {
+    try {
+      await toggleMessageReaction(messageId, emoji);
+      const current = reactionsMap.get(messageId) ?? [];
+      const existingIdx = current.findIndex((r) => r.userId === me && r.emoji === emoji);
+      if (existingIdx >= 0) {
+        const next = current.filter((_, i) => i !== existingIdx);
+        setReactionsMap((prev) => {
+          const p = new Map(prev);
+          p.set(messageId, next);
+          return p;
+        });
+      } else {
+        const next = [...current, { messageId, userId: me, emoji, createdAt: new Date().toISOString() }];
+        setReactionsMap((prev) => {
+          const p = new Map(prev);
+          p.set(messageId, next);
+          return p;
+        });
+      }
+      setReactionsOpen((prev) => ({ ...prev, [messageId]: false }));
+    } catch (caught) {
+      setError(uiErrorMessage(caught));
+    }
+  }, [me, reactionsMap]);
+
+  const handleToggleReactions = useCallback((messageId: string) => {
+    setReactionsOpen((prev) => ({ ...prev, [messageId]: !prev[messageId] }));
+  }, []);
+
+  const handleStickerSelect = useCallback(async (sticker: Sticker) => {
+    try {
+      // Send sticker as an attachment - use the sticker file URL directly as body reference
+      // We send it as a text message with sticker emoji for simplicity
+      const id = await sendTextMessage(conversationId, sticker.emoji, replyingTo?.id ?? null);
+      upsertMessage({
+        id,
+        conversationId,
+        senderId: me,
+        body: sticker.emoji,
+        replyToId: replyingTo?.id ?? null,
+        createdAt: new Date().toISOString(),
+      });
+      setReplyingTo(null);
+      setDraft('');
+      void fetchReadStatus();
+    } catch (caught) {
+      setError(uiErrorMessage(caught));
+    }
+  }, [conversationId, me, replyingTo, upsertMessage, fetchReadStatus]);
+
+  const handleVoiceRecorded = useCallback(async (blob: Blob, fileName: string) => {
+    try {
+      await uploadVoiceMessage(conversationId, blob, fileName);
+      void loadMessages();
+    } catch (caught) {
+      setError(uiErrorMessage(caught));
+    }
+  }, [conversationId, loadMessages]);
+
   useEffect(() => {
     if (!ready || !supabaseEnabled || !user) return;
     void Promise.resolve().then(() => loadMessages());
+    void getStickers().then(setStickers).catch(() => {});
 
     const supabase = getSupabaseClient();
     if (!supabase) return;
@@ -545,6 +682,8 @@ export function ChatWindow({ conversationId, partnerName, partnerAvatarUrl }: Ch
         if (id) {
           setMessages((prev) => prev.filter((m) => m.id !== id));
           setActionForId((cur) => (cur === id ? null : cur));
+          setReactionsOpen((prev) => { const p = { ...prev }; delete p[id]; return p; });
+          setReactionsMap((prev) => { const p = new Map(prev); p.delete(id); return p; });
         }
       })
       .on('broadcast', { event: 'typing' }, (payload: { payload: { userId: string } }) => {
@@ -577,12 +716,10 @@ export function ChatWindow({ conversationId, partnerName, partnerAvatarUrl }: Ch
     };
   }, [ready, supabaseEnabled, user, conversationId, loadMessages, upsertMessage, fetchReadStatus]);
 
-  // Auto-scroll when near the bottom and new messages arrive.
   useEffect(() => {
     if (atBottomRef.current && messages.length > 0) requestScrollToBottom();
   }, [messages.length, requestScrollToBottom]);
 
-  // Track scroll position to show the "jump to latest" button.
   const handleScroll = useCallback(() => {
     const el = listRef.current;
     if (!el) return;
@@ -591,7 +728,6 @@ export function ChatWindow({ conversationId, partnerName, partnerAvatarUrl }: Ch
     setShowScrollBtn(!nearBottom && messages.length > 0);
   }, [messages.length]);
 
-  // Index messages (chronological) and precompute display flags.
   const messageItems = useMemo(() => {
     const byId = new Map(messages.map((m) => [m.id, m]));
     return messages.map((msg, index) => {
@@ -605,9 +741,10 @@ export function ChatWindow({ conversationId, partnerName, partnerAvatarUrl }: Ch
         sameSender: index > 0 && msg.senderId === prev.senderId,
         status,
         replyTo: msg.replyToId ? byId.get(msg.replyToId) ?? null : null,
+        reactions: reactionsMap.get(msg.id) ?? [],
       };
     });
-  }, [messages, me, readMessageIds]);
+  }, [messages, me, reactionsMap, readMessageIds]);
 
   if (!ready) return null;
   if (!supabaseEnabled || !user) {
@@ -626,6 +763,9 @@ export function ChatWindow({ conversationId, partnerName, partnerAvatarUrl }: Ch
 
   const canSend = sending || (!draft.trim() && !pending);
 
+  const displayName = type === 'group' ? (groupInfo?.name ?? 'Group') : (partnerName ?? 'Contact');
+  const displayAvatar = type === 'group' ? (groupInfo?.avatarUrl ?? partnerAvatarUrl ?? null) : (partnerAvatarUrl ?? null);
+
   return (
     <div
       className={`chat-window${isDragging ? ' dragging' : ''}`}
@@ -633,37 +773,25 @@ export function ChatWindow({ conversationId, partnerName, partnerAvatarUrl }: Ch
       onDragLeave={onDragLeave}
       onDrop={onDrop}
     >
-      <div className="chat-header">
-        <Link href="/messages" className="chat-back" aria-label="Back to messages">
-          <ArrowLeft size={18} aria-hidden="true" />
-        </Link>
-        <div className="chat-partner-avatar">
-          {partnerAvatarUrl ? (
-            <img src={partnerAvatarUrl} alt="" className="chat-avatar-img" />
-          ) : (
-            partnerName.charAt(0).toUpperCase()
-          )}
-        </div>
-        <div className="chat-header-info">
-          <span className="chat-partner-name">{partnerName}</span>
-          <span className="chat-partner-status">
-            {typingUsers.length > 0 ? 'typing…' : 'Online'}
-          </span>
-        </div>
-        {showScrollBtn ? (
-          <button type="button" className="chat-jump-btn" onClick={() => { atBottomRef.current = true; setShowScrollBtn(false); requestScrollToBottom(); }} title="Jump to latest">
-            <ArrowDown size={16} aria-hidden="true" />
-          </button>
-        ) : null}
-      </div>
+      <ChatHeader
+        conversationId={conversationId}
+        type={type}
+        partnerName={displayName}
+        partnerAvatarUrl={displayAvatar}
+        groupInfo={groupInfo}
+        myUserId={me}
+        typingUsers={typingUsers}
+        onBack={() => {}}
+        onOpenGroupInfo={type === 'group' ? () => setGroupInfoPanelOpen(true) : undefined}
+      />
 
-      {typingUsers.length > 0 ? (
+      {typingUsers.length > 0 && type === 'direct' ? (
         <div className="chat-typing-indicator" role="status" aria-live="polite">
           <span className="typing-dot" aria-hidden="true" />
           <span className="typing-dot" aria-hidden="true" />
           <span className="typing-dot" aria-hidden="true" />
           <span className="typing-names">
-            {typingUsers.map((id) => (id === user?.id ? 'You' : partnerName)).join(', ')}
+            {typingUsers.map((id) => (id === user?.id ? 'You' : displayName)).join(', ')}
             {typingUsers.length === 1 ? ' is typing…' : ' are typing…'}
           </span>
         </div>
@@ -689,7 +817,7 @@ export function ChatWindow({ conversationId, partnerName, partnerAvatarUrl }: Ch
         {loading ? (
           <p className="chat-loading">Loading messages…</p>
         ) : messages.length === 0 ? (
-          <p className="chat-empty">No messages yet. Say hello to {partnerName}.</p>
+          <p className="chat-empty">No messages yet. Say hello to {displayName}.</p>
         ) : (
           <>
             {hasMoreMessages && !loadingOlder ? (
@@ -725,7 +853,7 @@ export function ChatWindow({ conversationId, partnerName, partnerAvatarUrl }: Ch
                 <MessageItem
                   key={item.key}
                   msg={item.msg}
-                  partnerName={partnerName}
+                  partnerName={displayName}
                   me={me}
                   dayBreak={item.dayBreak}
                   sameSender={item.sameSender}
@@ -735,6 +863,10 @@ export function ChatWindow({ conversationId, partnerName, partnerAvatarUrl }: Ch
                   onAction={handleAction}
                   onToggleActions={toggleActions}
                   onOpenImage={setLightboxUrl}
+                  reactions={item.reactions}
+                  onReactionToggle={(emoji) => handleReactionToggle(item.msg.id, emoji)}
+                  reactionsOpen={reactionsOpen}
+                  onToggleReactions={handleToggleReactions}
                 />
               ),
             )}
@@ -754,7 +886,7 @@ export function ChatWindow({ conversationId, partnerName, partnerAvatarUrl }: Ch
           <div className="reply-bar">
             <Reply size={14} aria-hidden="true" />
             <div className="reply-bar-text">
-              <span className="reply-bar-sender">Replying to {replyingTo.senderId === me ? 'you' : partnerName}</span>
+              <span className="reply-bar-sender">Replying to {replyingTo.senderId === me ? 'you' : displayName}</span>
               <span className="reply-bar-snippet">
                 {replyingTo.attachment ? `📎 ${snippet(replyingTo.body, replyingTo.attachment.fileName)}` : snippet(replyingTo.body)}
               </span>
@@ -769,6 +901,8 @@ export function ChatWindow({ conversationId, partnerName, partnerAvatarUrl }: Ch
           <div className="compose-attachment-preview">
             {pending.isImage && pending.preview ? (
               <img src={pending.preview} alt="Pending attachment" />
+            ) : pending.isAudio ? (
+              <span className="message-file-icon"><MessageCircle size={20} aria-hidden="true" /></span>
             ) : (
               <span className="message-file-icon"><FileText size={20} aria-hidden="true" /></span>
             )}
@@ -784,15 +918,23 @@ export function ChatWindow({ conversationId, partnerName, partnerAvatarUrl }: Ch
         ) : null}
 
         <div className="compose-inner">
-          <label className="compose-attach" aria-label="Attach a file">
-            <Paperclip size={18} aria-hidden="true" />
-            <input type="file" accept="image/*,.pdf" onChange={(e) => handleFileSelect(e.target.files?.[0])} />
-          </label>
+          <div className="compose-tools">
+            <label className="compose-attach" aria-label="Attach a file">
+              <Paperclip size={18} aria-hidden="true" />
+              <input type="file" accept="image/*,.pdf,audio/*" onChange={(e) => handleFileSelect(e.target.files?.[0])} />
+            </label>
+            <button type="button" className="compose-tool-btn" aria-label="Voice message" onClick={() => setVoiceRecorderOpen(true)}>
+              <MessageCircle size={18} aria-hidden="true" />
+            </button>
+            <button type="button" className="compose-tool-btn" aria-label="Stickers" onClick={() => setStickerPickerOpen(true)}>
+              <Smile size={18} aria-hidden="true" />
+            </button>
+          </div>
           <textarea
             ref={textareaRef}
             className="compose-input"
             value={draft}
-            placeholder={pending ? 'Add a caption…' : `Message ${partnerName}…`}
+            placeholder={pending ? 'Add a caption…' : `Message ${displayName}…`}
             onChange={(e) => { setDraft(e.target.value); handleTyping(); }}
             onKeyDown={(e: KeyboardEvent<HTMLTextAreaElement>) => {
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -812,6 +954,31 @@ export function ChatWindow({ conversationId, partnerName, partnerAvatarUrl }: Ch
         </div>
         {sending ? <span className="compose-status">Sending…</span> : null}
       </form>
+
+      {stickerPickerOpen && (
+        <StickerPicker
+          stickers={stickers}
+          onStickerSelect={handleStickerSelect}
+          open={true}
+          onClose={() => setStickerPickerOpen(false)}
+        />
+      )}
+      {voiceRecorderOpen && (
+        <VoiceRecorder
+          conversationId={conversationId}
+          onAudioRecorded={handleVoiceRecorded}
+          open={true}
+          onClose={() => setVoiceRecorderOpen(false)}
+        />
+      )}
+      {groupInfoPanelOpen && type === 'group' && groupInfo && (
+        <GroupInfoPanel
+          groupInfo={groupInfo}
+          myUserId={me}
+          open={true}
+          onClose={() => setGroupInfoPanelOpen(false)}
+        />
+      )}
     </div>
   );
 }

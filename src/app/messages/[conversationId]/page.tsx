@@ -7,7 +7,8 @@ import { ArrowLeft } from 'lucide-react';
 import { LoadingState } from '@/components/LoadingState';
 import { useProgress } from '@/components/ProgressProvider';
 import { ChatWindow } from '@/components/ChatWindow';
-import { getConversationPartner } from '@/lib/messaging';
+import { getConversationPartner, getGroupInfo } from '@/lib/messaging';
+import type { GroupInfo } from '@/types';
 
 export default function ConversationPage() {
   const params = useParams<{ conversationId: string }>();
@@ -15,18 +16,39 @@ export default function ConversationPage() {
     ? params.conversationId[0]
     : params.conversationId;
   const { ready, supabaseEnabled, user } = useProgress();
-  const [partnerName, setPartnerName] = useState('');
+  const [partnerName, setPartnerName] = useState<string | null>(null);
   const [partnerAvatarUrl, setPartnerAvatarUrl] = useState<string | null>(null);
+  const [conversationType, setConversationType] = useState<'direct' | 'group'>('direct');
+  const [groupInfo, setGroupInfo] = useState<GroupInfo | null>(null);
+  const [typeLoaded, setTypeLoaded] = useState(false);
 
   useEffect(() => {
     if (!ready || !supabaseEnabled || !user || !conversationId) return;
     void (async () => {
       try {
+        // Try to load group info first; if it fails, it's a direct conversation
+        const gi = await getGroupInfo(conversationId);
+        if (gi) {
+          setConversationType('group');
+          setGroupInfo(gi);
+          setTypeLoaded(true);
+          return;
+        }
+      } catch {
+        // Not a group conversation, fall through to direct
+      }
+
+      // Direct conversation: load partner info
+      try {
         const partner = await getConversationPartner(conversationId, user.id);
         if (partner?.name) setPartnerName(partner.name);
         setPartnerAvatarUrl(partner?.avatarUrl ?? null);
+        setConversationType('direct');
+        setTypeLoaded(true);
       } catch {
-        // Fall back to default name/avatar if lookup fails
+        setPartnerName('Contact');
+        setConversationType('direct');
+        setTypeLoaded(true);
       }
     })();
   }, [ready, supabaseEnabled, user, conversationId]);
@@ -48,6 +70,8 @@ export default function ConversationPage() {
     );
   }
 
+  if (!typeLoaded) return <LoadingState label="Loading conversation…" />;
+
   return (
     <div className="messages-main">
       <div className="page-head">
@@ -60,8 +84,11 @@ export default function ConversationPage() {
       </div>
       <ChatWindow
         conversationId={conversationId ?? ''}
-        partnerName={partnerName || 'Contact'}
+        type={conversationType}
+        partnerName={partnerName ?? 'Contact'}
         partnerAvatarUrl={partnerAvatarUrl}
+        groupInfo={groupInfo}
+        myUserId={user.id}
       />
     </div>
   );
