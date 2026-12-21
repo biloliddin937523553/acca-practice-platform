@@ -1,19 +1,15 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
 import { LoadingState } from '@/components/LoadingState';
 import { useProgress } from '@/components/ProgressProvider';
-import { UserDirectory } from '@/components/UserDirectory';
-import { ConversationsList } from '@/components/ConversationsList';
 
 export default function MessagesPage() {
-  const router = useRouter();
   const { ready, supabaseEnabled, user, displayName } = useProgress();
 
-  if (!ready) return <LoadingState label="Loading conversations…" />;
+  if (!ready) return <LoadingState label="Loading messages…" />;
   if (!supabaseEnabled || !user) {
     return (
-      <div>
+      <div className="messages-main">
         <div className="page-head">
           <div>
             <p className="eyebrow">Direct Messages</p>
@@ -25,7 +21,9 @@ export default function MessagesPage() {
         </div>
         <div className="card empty-state">
           <span className="empty-icon">
-            <span className="avatar" aria-hidden="true">{displayName.charAt(0).toUpperCase()}</span>
+            <span className="avatar" aria-hidden="true">
+              {displayName.charAt(0).toUpperCase()}
+            </span>
           </span>
           <h2>Messages need Supabase accounts</h2>
           <p>
@@ -37,7 +35,7 @@ export default function MessagesPage() {
   }
 
   return (
-    <div className="messages-layout">
+    <div className="messages-main">
       <div className="page-head">
         <div>
           <p className="eyebrow">Direct Messages</p>
@@ -47,20 +45,8 @@ export default function MessagesPage() {
           </p>
         </div>
       </div>
-
-      <div className="messages-grid">
-        <aside className="messages-sidebar">
-          <UserDirectory
-            currentUserId={user.id}
-            onStartChat={(convId) => {
-              void router.push(`/messages/${convId}`);
-            }}
-          />
-        </aside>
-
-        <section className="messages-main">
-          <ConversationsList currentUserId={user.id} />
-        </section>
+      <div className="messages-empty">
+        <p>Select a conversation on the left to start chatting.</p>
       </div>
     </div>
   );
