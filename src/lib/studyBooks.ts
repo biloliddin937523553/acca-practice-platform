@@ -6,9 +6,13 @@ export const STUDY_BUCKET = 'study-books';
 export const STUDY_MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 export const STUDY_SIGNED_URL_SECONDS = 60 * 10;
 
-export const STUDY_PAPERS: { id: StudyPaperId; code: string; name: string }[] = [
-  { id: 'fr', code: 'FR', name: 'Financial Reporting' },
-  { id: 'tx', code: 'TX', name: 'Taxation – United Kingdom' },
+export const STUDY_PAPERS: { id: StudyPaperId; code: string; name: string; publisher: string }[] = [
+  { id: 'fr', code: 'FR', name: 'Financial Reporting', publisher: 'Original' },
+  { id: 'tx', code: 'TX', name: 'Taxation – United Kingdom', publisher: 'Original' },
+  { id: 'kaplan-fr', code: 'FR', name: 'Financial Reporting', publisher: 'Kaplan' },
+  { id: 'kaplan-tx', code: 'TX', name: 'Taxation – United Kingdom', publisher: 'Kaplan' },
+  { id: 'bpp-fr', code: 'FR', name: 'Financial Reporting', publisher: 'BPP' },
+  { id: 'bpp-tx', code: 'TX', name: 'Taxation – United Kingdom', publisher: 'BPP' },
 ];
 
 export interface StudyBookRow {
@@ -25,11 +29,34 @@ export function studyBookPath(paper: StudyPaperId): string {
 }
 
 export function studyPaperCode(paper: StudyPaperId): string {
-  return paper === 'fr' ? 'FR' : 'TX';
+  return paper === 'fr' || paper === 'kaplan-fr' || paper === 'bpp-fr' ? 'FR' : 'TX';
 }
 
 export function studyPaperName(paper: StudyPaperId): string {
-  return paper === 'fr' ? 'Financial Reporting' : 'Taxation – United Kingdom';
+  switch (paper) {
+    case 'fr':
+    case 'kaplan-fr':
+    case 'bpp-fr':
+      return 'Financial Reporting';
+    default:
+      return 'Taxation – United Kingdom';
+  }
+}
+
+export function studyPaperPublisher(paper: StudyPaperId): string {
+  switch (paper) {
+    case 'fr':
+    case 'tx':
+      return 'Original';
+    case 'kaplan-fr':
+    case 'kaplan-tx':
+      return 'Kaplan';
+    case 'bpp-fr':
+    case 'bpp-tx':
+      return 'BPP';
+    default:
+      return 'Original';
+  }
 }
 
 /** PDF page number for a printed book page (PDF page = printed page + 1). */

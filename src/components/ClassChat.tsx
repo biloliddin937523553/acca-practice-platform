@@ -20,7 +20,6 @@ interface ProfileRow {
   display_name: string | null;
 }
 
-const POLL_MS = 5000;
 const MAX_LENGTH = 1000;
 
 function formatMessageTime(iso: string): string {
@@ -54,6 +53,7 @@ export function ClassChat({
   const [sending, setSending] = useState(false);
   const listRef = useRef<HTMLDivElement | null>(null);
   const sendingRef = useRef(false);
+  const channelRef = useRef<ReturnType<NonNullable<ReturnType<typeof getSupabaseClient>>['channel']> | null>(null);
   const groupId = group.id;
 
   const loadMessages = useCallback(
@@ -110,17 +110,59 @@ export function ClassChat({
   );
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      void loadMessages(false);
-    }, 0);
-    const interval = window.setInterval(() => {
-      void loadMessages(true);
-    }, POLL_MS);
-    return () => {
-      window.clearTimeout(timer);
-      window.clearInterval(interval);
+    const supabase = getSupabaseClient();
+    if (!supabase) return;
+
+    let mounted = true;
+    const init = async () => {
+      await loadMessages(false);
+
+      channelRef.current = supabase
+        .channel(`class-chat:${groupId}`)
+        .on('postgres_changes', {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'messages',
+          filter: `group_id=eq.${groupId}`,
+        }, (payload) => {
+          if (!mounted) return;
+          const row = (payload as unknown as { new: MessageRow }).new;
+          if (!row) return;
+          setMessages((prev) => {
+            const exists = prev.some((m) => m.id === row.id);
+            if (exists) return prev;
+            const authorName = row.user_id === currentUserId ? currentName : 'Student';
+            return [...prev, {
+              id: row.id,
+              groupId: row.group_id,
+              userId: row.user_id,
+              authorName,
+              body: row.body,
+              createdAt: row.created_at,
+              isMe: row.user_id === currentUserId,
+            } as ChatMessage];
+          });
+        })
+        .subscribe();
+
+      return () => {
+        mounted = false;
+        if (channelRef.current) {
+          supabase.removeChannel(channelRef.current);
+          channelRef.current = null;
+        }
+      };
     };
-  }, [loadMessages]);
+
+    void init();
+    return () => {
+      mounted = false;
+      if (channelRef.current) {
+        supabase.removeChannel(channelRef.current);
+        channelRef.current = null;
+      }
+    };
+  }, [loadMessages, currentUserId, currentName, groupId]);
 
   useEffect(() => {
     const list = listRef.current;
@@ -160,7 +202,6 @@ export function ClassChat({
         return;
       }
       setDraft('');
-      await loadMessages(true);
     } catch (caught) {
       setError(uiErrorMessage(caught));
     } finally {

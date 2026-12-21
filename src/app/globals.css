@@ -4746,6 +4746,19 @@ code {
   height: 40px;
   font-size: 0.85rem;
   background: linear-gradient(145deg, var(--primary), #2a9d8f);
+  position: relative;
+}
+
+.directory-item .avatar.online::after {
+  content: '';
+  position: absolute;
+  bottom: 2px;
+  right: 2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--success);
+  border: 2px solid var(--surface);
 }
 
 .directory-item-name {

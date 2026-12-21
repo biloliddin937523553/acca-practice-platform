@@ -1,5 +1,9 @@
 import { frStudyContent } from './fr';
 import { txStudyContent } from './tx';
+import { kaplanFrStudyContent } from './kaplan/fr';
+import { kaplanTxStudyContent } from './kaplan/tx';
+import { bppFrStudyContent } from './bpp/fr';
+import { bppTxStudyContent } from './bpp/tx';
 import type {
   NoteBlock,
   StudyChapter,
@@ -14,20 +18,55 @@ export type { NoteBlock, StudyChapter, StudyPaperId, StudySection, StudySubSecti
 export const STUDY_CONTENT: Record<StudyPaperId, StudyChapter[]> = {
   fr: frStudyContent,
   tx: txStudyContent,
+  'kaplan-fr': kaplanFrStudyContent,
+  'kaplan-tx': kaplanTxStudyContent,
+  'bpp-fr': bppFrStudyContent,
+  'bpp-tx': bppTxStudyContent,
 };
 
 export const STUDY_PAPERS: Record<
   StudyPaperId,
-  { code: string; name: string; paperId: 'FR' | 'TX-UK' }
+  { code: string; name: string; paperId: 'FR' | 'TX-UK'; publisher: string }
 > = {
-  fr: { code: 'FR', name: 'Financial Reporting', paperId: 'FR' },
-  tx: { code: 'TX', name: 'Taxation – United Kingdom', paperId: 'TX-UK' },
+  fr: { code: 'FR', name: 'Financial Reporting', paperId: 'FR', publisher: 'Original' },
+  tx: { code: 'TX', name: 'Taxation – United Kingdom', paperId: 'TX-UK', publisher: 'Original' },
+  'kaplan-fr': {
+    code: 'FR',
+    name: 'Financial Reporting',
+    paperId: 'FR',
+    publisher: 'Kaplan',
+  },
+  'kaplan-tx': {
+    code: 'TX',
+    name: 'Taxation – United Kingdom',
+    paperId: 'TX-UK',
+    publisher: 'Kaplan',
+  },
+  'bpp-fr': {
+    code: 'FR',
+    name: 'Financial Reporting',
+    paperId: 'FR',
+    publisher: 'BPP',
+  },
+  'bpp-tx': {
+    code: 'TX',
+    name: 'Taxation – United Kingdom',
+    paperId: 'TX-UK',
+    publisher: 'BPP',
+  },
 };
 
-export const STUDY_PAPER_IDS: StudyPaperId[] = ['fr', 'tx'];
+export const STUDY_PAPER_IDS: StudyPaperId[] = ['fr', 'tx', 'kaplan-fr', 'kaplan-tx', 'bpp-fr', 'bpp-tx'];
 
 export function isStudyPaperId(value: string | null | undefined): value is StudyPaperId {
-  return value === 'fr' || value === 'tx';
+  return (
+    value === 'fr' ||
+    value === 'tx' ||
+    value === 'kaplan-fr' ||
+    value === 'kaplan-tx' ||
+    value === 'bpp-fr' ||
+    value === 'bpp-tx'
+  );
 }
 
 /** Question-bank paper id ("FR" or "TX-UK") for a study paper. */

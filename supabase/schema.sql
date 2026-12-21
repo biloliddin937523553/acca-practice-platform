@@ -135,7 +135,7 @@ create table if not exists public.review_queue (
 -- Private study books: one row for each uploaded PDF (FR or TX).
 -- The PDF file itself is stored in the private storage bucket 'study-books'.
 create table if not exists public.study_books (
-  paper_id text primary key check (paper_id in ('fr', 'tx')),
+  paper_id text primary key check (paper_id in ('fr', 'tx', 'kaplan-fr', 'kaplan-tx', 'bpp-fr', 'bpp-tx')),
   file_path text not null,
   original_name text,
   updated_at timestamptz not null default now(),
@@ -146,7 +146,7 @@ create table if not exists public.study_books (
 -- Each user can read and change only their own rows (see the RLS policies below).
 create table if not exists public.study_progress (
   user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
-  paper_id text not null check (paper_id in ('fr', 'tx')),
+  paper_id text not null check (paper_id in ('fr', 'tx', 'kaplan-fr', 'kaplan-tx', 'bpp-fr', 'bpp-tx')),
   section_id text not null,
   confidence text check (confidence in ('high', 'medium', 'low')),
   read_at timestamptz,
@@ -156,7 +156,7 @@ create table if not exists public.study_progress (
 
 create table if not exists public.study_notes (
   user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
-  paper_id text not null check (paper_id in ('fr', 'tx')),
+  paper_id text not null check (paper_id in ('fr', 'tx', 'kaplan-fr', 'kaplan-tx', 'bpp-fr', 'bpp-tx')),
   section_id text not null,
   body text not null default '' check (char_length(body) <= 4000),
   updated_at timestamptz not null default now(),
@@ -165,7 +165,7 @@ create table if not exists public.study_notes (
 
 create table if not exists public.study_bookmarks (
   user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
-  paper_id text not null check (paper_id in ('fr', 'tx')),
+  paper_id text not null check (paper_id in ('fr', 'tx', 'kaplan-fr', 'kaplan-tx', 'bpp-fr', 'bpp-tx')),
   section_id text not null,
   created_at timestamptz not null default now(),
   primary key (user_id, paper_id, section_id)
@@ -174,7 +174,7 @@ create table if not exists public.study_bookmarks (
 create table if not exists public.study_highlights (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
-  paper_id text not null check (paper_id in ('fr', 'tx')),
+  paper_id text not null check (paper_id in ('fr', 'tx', 'kaplan-fr', 'kaplan-tx', 'bpp-fr', 'bpp-tx')),
   section_id text not null,
   quote text not null check (char_length(trim(quote)) between 1 and 600),
   created_at timestamptz not null default now()

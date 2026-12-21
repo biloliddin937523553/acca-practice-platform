@@ -3,7 +3,7 @@
  * All notes are original revision notes written for this app. No book text is stored here.
  */
 
-export type StudyPaperId = 'fr' | 'tx';
+export type StudyPaperId = 'fr' | 'tx' | 'kaplan-fr' | 'kaplan-tx' | 'bpp-fr' | 'bpp-tx';
 
 /** A small content block inside a note sub-section. */
 export type NoteBlock =

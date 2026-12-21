@@ -1,7 +1,7 @@
 'use client';
 
 import Image from 'next/image';
-import { memo, useCallback, useEffect, useState, type FormEvent } from 'react';
+import { memo, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Search } from 'lucide-react';
 import { useProgress } from '@/components/ProgressProvider';
 import {
@@ -9,15 +9,18 @@ import {
   getOrCreateConversation,
   uiErrorMessage,
 } from '@/lib/messaging';
+import { getSupabaseClient } from '@/lib/supabase/client';
 import type { ChatUser } from '@/types';
 
-interface UserDirectoryProps {
-  currentUserId: string;
-  onStartChat: (conversationId: string, userName: string) => void;
+interface DirectoryItemProps {
+  user: ChatUser;
+  startingWith: string | null;
+  setStartingWith: (id: string | null) => void;
+  onStartChat: (convId: string, name: string) => void;
 }
 
 const DirectoryItem = memo(
-  ({ user: u, startingWith, setStartingWith, onStartChat }: { user: ChatUser; startingWith: string | null; setStartingWith: (id: string | null) => void; onStartChat: (convId: string, name: string) => void }) => {
+  ({ user: u, startingWith, setStartingWith, onStartChat }: DirectoryItemProps) => {
     const handleClick = () => {
       setStartingWith(u.id);
       void getOrCreateConversation(u.id).then((convId) => {
@@ -29,7 +32,7 @@ const DirectoryItem = memo(
     return (
       <li key={u.id} className="directory-item">
         <div className="directory-item-main">
-          <span className="avatar" aria-hidden="true">
+          <span className={`avatar${u.isOnline ? ' online' : ''}`} aria-hidden="true">
             {u.avatarUrl ? (
               <Image src={u.avatarUrl} alt="" width={32} height={32} unoptimized />
             ) : (
@@ -61,30 +64,70 @@ DirectoryItem.displayName = 'DirectoryItem';
 export function UserDirectory({
   currentUserId,
   onStartChat,
-}: UserDirectoryProps) {
+}: {
+  currentUserId: string;
+  onStartChat: (conversationId: string, userName: string) => void;
+}) {
   const { ready, supabaseEnabled, user, syncError } = useProgress();
   const [users, setUsers] = useState<ChatUser[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [startingWith, setStartingWith] = useState<string | null>(null);
+  const [onlineIds, setOnlineIds] = useState<Set<string>>(new Set());
+  const presenceRef = useRef<ReturnType<NonNullable<ReturnType<typeof getSupabaseClient>>['channel']> | null>(null);
 
   const loadUsers = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const list = await getUserDirectory(currentUserId);
-      setUsers(list);
+      const withStatus = list.map((u) => ({
+        ...u,
+        isOnline: onlineIds.has(u.id),
+      }));
+      setUsers(withStatus);
     } catch (caught) {
       setError(uiErrorMessage(caught));
     } finally {
       setLoading(false);
     }
-  }, [currentUserId]);
+  }, [currentUserId, onlineIds]);
 
   useEffect(() => {
     if (!ready || !supabaseEnabled || !user) return;
     void Promise.resolve().then(() => loadUsers());
+
+    const supabase = getSupabaseClient();
+    if (!supabase) return;
+
+    let mounted = true;
+    const channel = supabase
+      .channel('users-online')
+      .on('presence', { event: 'sync' }, () => {
+        if (!mounted) return;
+        const state = channel.presenceState();
+        const ids = new Set<string>(
+          Object.values(state).flat().map((p) => String((p as { user_id?: unknown }).user_id)),
+        );
+        setOnlineIds(ids);
+      });
+
+    presenceRef.current = channel;
+
+    channel.subscribe(async (status) => {
+      if (status === 'SUBSCRIBED' && mounted) {
+        await channel.track({ user_id: user.id, online_at: new Date().toISOString() }).catch(() => {});
+      }
+    });
+
+    return () => {
+      mounted = false;
+      if (presenceRef.current) {
+        supabase.removeChannel(presenceRef.current);
+        presenceRef.current = null;
+      }
+    };
   }, [ready, supabaseEnabled, user, loadUsers]);
 
   const filtered = users.filter((u) =>
@@ -95,11 +138,9 @@ export function UserDirectory({
   if (!ready) return null;
   if (!supabaseEnabled || !user) {
     return (
-      <div className="card empty-state">
-        <span className="empty-icon">
-          <span className="avatar-placeholder" aria-hidden="true">
-            {user?.user_metadata?.display_name?.charAt(0).toUpperCase() ?? 'U'}
-          </span>
+      <div className="user-directory">
+        <span className="avatar-placeholder" aria-hidden="true">
+          {user?.user_metadata?.display_name?.charAt(0).toUpperCase() ?? 'U'}
         </span>
         <h2>Messaging needs Supabase accounts</h2>
         <p>
