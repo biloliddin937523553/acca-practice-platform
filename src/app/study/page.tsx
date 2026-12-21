@@ -33,7 +33,6 @@ import {
   sectionText,
   STUDY_PAPERS,
   subsectionText,
-  studyPaperForQuestionPaper,
   type StudyChapter,
   type StudyPaperId,
   type StudySearchResult,
@@ -151,7 +150,27 @@ function useRecentRaw(): string | null {
   );
 }
 
-function StudyHub({ paperId }: { paperId: 'FR' | 'TX-UK' }) {
+type Publisher = 'original' | 'kaplan' | 'bpp';
+
+function publisherFor(value: string | null | undefined): Publisher {
+  switch (value) {
+    case 'kaplan':
+      return 'kaplan';
+    case 'bpp':
+      return 'bpp';
+    default:
+      return 'original';
+  }
+}
+
+function studyPaperId(questionPaperId: 'FR' | 'TX-UK', publisher: Publisher): StudyPaperId {
+  if (questionPaperId === 'TX-UK') {
+    return publisher === 'kaplan' ? 'kaplan-tx' : publisher === 'bpp' ? 'bpp-tx' : 'tx';
+  }
+  return publisher === 'kaplan' ? 'kaplan-fr' : publisher === 'bpp' ? 'bpp-fr' : 'fr';
+}
+
+function StudyHub({ paperId, publisher }: { paperId: 'FR' | 'TX-UK'; publisher: Publisher }) {
   const searchParams = useSearchParams();
   const { isAdmin } = useProgress();
   const study = useStudyData();
@@ -164,7 +183,7 @@ function StudyHub({ paperId }: { paperId: 'FR' | 'TX-UK' }) {
     progressKey,
   } = study;
 
-  const paper: StudyPaperId = studyPaperForQuestionPaper(paperId);
+  const paper: StudyPaperId = studyPaperId(paperId, publisher);
   const paperInfo = STUDY_PAPERS[paper];
   const chapters = useMemo(() => getStudyChapters(paper), [paper]);
   const practiceInfo = usePracticeInfo(paperId);
@@ -314,6 +333,30 @@ function StudyHub({ paperId }: { paperId: 'FR' | 'TX-UK' }) {
     <div>
       <PaperTabs currentPaperId={paperId} basePath="/study" />
 
+      <nav className="publisher-tabs" aria-label="Choose publisher">
+        <Link
+          href={`/study?paper=${paperId}&publisher=original`}
+          className={`publisher-tab ${publisher === 'original' ? 'active' : ''}`}
+          aria-current={publisher === 'original' ? 'page' : undefined}
+        >
+          Original
+        </Link>
+        <Link
+          href={`/study?paper=${paperId}&publisher=kaplan`}
+          className={`publisher-tab ${publisher === 'kaplan' ? 'active' : ''}`}
+          aria-current={publisher === 'kaplan' ? 'page' : undefined}
+        >
+          Kaplan
+        </Link>
+        <Link
+          href={`/study?paper=${paperId}&publisher=bpp`}
+          className={`publisher-tab ${publisher === 'bpp' ? 'active' : ''}`}
+          aria-current={publisher === 'bpp' ? 'page' : undefined}
+        >
+          BPP
+        </Link>
+      </nav>
+
       <div className="page-head">
         <div>
           <p className="eyebrow">
@@ -321,8 +364,8 @@ function StudyHub({ paperId }: { paperId: 'FR' | 'TX-UK' }) {
           </p>
           <h1 className="page-title">Study Hub</h1>
           <p className="page-subtitle">
-            Original {paperInfo.code} revision notes, flashcards and chapter quizzes in one place.
-            Read a section, rate your confidence and save private notes as you go.
+            Revision notes, flashcards and chapter quizzes for {paperInfo.code}, available in Original,
+            Kaplan and BPP editions. Read a section, rate your confidence and save private notes as you go.
           </p>
         </div>
         <Link href={`/practice?paper=${paperId}`} className="btn btn-secondary">
@@ -945,8 +988,9 @@ function StudyHub({ paperId }: { paperId: 'FR' | 'TX-UK' }) {
               <p>
                 Every section is an original revision note written for this Study Hub in simple
                 English, based on the ACCA {paperInfo.code} syllabus. {chapters.length} chapters ·{' '}
-                {flashcardCount} flashcards · {quizChapterCount} chapters with a quiz. Your
-                confidence ratings, notes, bookmarks and highlights are private to you.
+                {flashcardCount} flashcards · {quizChapterCount} chapters with a quiz. Notes are
+                available in Original, Kaplan and BPP editions. Your confidence ratings, notes,
+                bookmarks and highlights are private to you.
               </p>
             </div>
           </div>
@@ -960,14 +1004,16 @@ function StudyPageContent() {
   const { ready } = useProgress();
   const searchParams = useSearchParams();
   const requestedId = searchParams?.get('paper');
+  const publisher = publisherFor(searchParams?.get('publisher'));
   const paper = (requestedId && getPaperById(requestedId)) || getDefaultPaper();
 
   if (!ready) return <LoadingState label="Loading Study Hub…" />;
 
   return (
     <StudyHub
-      key={`${paper.id}|${searchParams?.toString() ?? ''}`}
+      key={`${paper.id}|${publisher}|${searchParams?.toString() ?? ''}`}
       paperId={paper.id === 'TX-UK' ? 'TX-UK' : 'FR'}
+      publisher={publisher}
     />
   );
 }
