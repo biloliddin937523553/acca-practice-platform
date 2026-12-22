@@ -29,7 +29,6 @@ interface MessageRow {
   edited_at: string | null;
   created_at: string;
 }
-}
 
 interface AttachmentRow {
   id: string;
@@ -76,9 +75,6 @@ export function ClassChat({
         setLoading(false);
         return;
       }
-
-
-      const rows = (messageData ?? []) as Array<Record<string, unknown>>;
 
       // The query returns the newest 200 messages first; flip them into reading order.
       const rows = [...((messageData ?? []) as MessageRow[])].reverse();
