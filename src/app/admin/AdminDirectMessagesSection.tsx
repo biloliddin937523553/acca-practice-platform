@@ -103,11 +103,11 @@ export function AdminDirectMessagesSection({
             </span>
             <span className="admin-row-actions">Actions</span>
           </li>
-          {pageItems.map((message) => {
+          {pageItems.map((message, index) => {
             const isEditing = editOpen === message.id;
             const draft = editDrafts[message.id] ?? message.body;
             return (
-              <li key={message.id} className="admin-member-row">
+              <li key={`${message.id}-${index}`} className="admin-member-row">
                 <span className="admin-member-main">
                   <span className="admin-member-name">
                     {message.senderName}
