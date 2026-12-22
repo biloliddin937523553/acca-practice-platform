@@ -36,6 +36,36 @@ export interface AdminMessage {
   created_at: string;
 }
 
+export interface AdminDirectMessage {
+  id: string;
+  conversationId: string;
+  senderId: string;
+  senderName: string;
+  senderEmail: string;
+  recipientId: string;
+  recipientName: string;
+  recipientEmail: string;
+  body: string;
+  createdAt: string;
+}
+
+export type MessageReportStatus = 'pending' | 'resolved' | 'dismissed';
+export type MessageReportAction = 'delete_message' | 'mute_sender' | 'dismiss';
+
+export interface MessageReport {
+  id: string;
+  messageId: string;
+  messageType: 'class' | 'direct';
+  reporterId: string;
+  reporterName: string;
+  reason: string;
+  status: MessageReportStatus;
+  adminId: string | null;
+  adminAction: MessageReportAction | null;
+  resolvedAt: string | null;
+  createdAt: string;
+}
+
 export interface AdminAuditRow {
   id: string | number;
   admin_id: string;

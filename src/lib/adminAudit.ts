@@ -5,6 +5,7 @@ export type AdminAuditAction =
   | 'unban'
   | 'role_change'
   | 'password_reset'
+  | 'group_create'
   | 'group_rename'
   | 'group_delete'
   | 'member_remove'
@@ -18,6 +19,7 @@ export const ADMIN_AUDIT_LABELS: Record<AdminAuditAction, string> = {
   unban: 'Unban account',
   role_change: 'Change role',
   password_reset: 'Send password reset',
+  group_create: 'Create class group',
   group_rename: 'Rename class group',
   group_delete: 'Delete class group',
   member_remove: 'Remove group member',
@@ -49,6 +51,8 @@ export function auditDetailText(
       return `Role ${d.from ?? '?'} → ${d.to ?? '?'}`;
     case 'password_reset':
       return `Reset email sent to ${String(d.email ?? fallbackLabel ?? '')}`;
+    case 'group_create':
+      return `Created group ${String(d.name ?? fallbackLabel ?? '')}`;
     case 'group_rename':
       return `Renamed to ${String(d.new_name ?? fallbackLabel ?? '')}`;
     case 'group_delete':

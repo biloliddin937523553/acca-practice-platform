@@ -116,11 +116,81 @@ create table if not exists public.messages (
   group_id uuid not null references public.class_groups (id) on delete cascade,
   user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
   body text not null check (char_length(trim(body)) between 1 and 1000),
+  attachment_id uuid references public.message_attachments (id) on delete set null,
+  reply_to_id uuid references public.messages (id) on delete set null,
+  edited_at timestamptz,
   created_at timestamptz not null default now()
 );
 
 create index if not exists messages_group_created_idx
   on public.messages (group_id, created_at);
+
+-- Class chat attachments: files attached to class chat messages.
+create table if not exists public.class_message_attachments (
+  id uuid primary key default gen_random_uuid(),
+  message_id uuid not null references public.messages (id) on delete cascade,
+  sender_id uuid not null references auth.users (id) on delete cascade,
+  storage_path text not null,
+  file_name text not null,
+  mime_type text not null,
+  file_size integer not null check (file_size > 0),
+  created_at timestamptz not null default now()
+);
+
+create index if not exists class_message_attachments_message_idx
+  on public.class_message_attachments (message_id);
+
+-- Class chat read receipts: tracks which group members have seen which messages.
+create table if not exists public.class_message_read_receipts (
+  message_id uuid not null references public.messages (id) on delete cascade,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  read_at timestamptz not null default now(),
+  primary key (message_id, user_id)
+);
+
+create index if not exists class_message_read_receipts_message_idx
+  on public.class_message_read_receipts (message_id);
+
+-- Class chat reactions: emoji reactions on class chat messages.
+create table if not exists public.class_message_reactions (
+  message_id uuid not null references public.messages (id) on delete cascade,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  emoji text not null check (char_length(trim(emoji)) between 1 and 10),
+  created_at timestamptz not null default now(),
+  primary key (message_id, user_id, emoji)
+);
+
+create index if not exists class_message_reactions_message_idx
+  on public.class_message_reactions (message_id);
+
+-- Pinned class chat messages.
+create table if not exists public.pinned_class_messages (
+  id uuid primary key default gen_random_uuid(),
+  message_id uuid not null references public.messages (id) on delete cascade,
+  group_id uuid not null references public.class_groups (id) on delete cascade,
+  pinned_by uuid not null references auth.users (id) on delete cascade,
+  pinned_at timestamptz not null default now()
+);
+
+create index if not exists pinned_class_messages_group_idx
+  on public.pinned_class_messages (group_id);
+
+-- Message reports: users can report class chat or direct messages for moderation.
+create table if not exists public.message_reports (
+  id uuid primary key default gen_random_uuid(),
+  message_id uuid not null,
+  message_type text not null check (message_type in ('class', 'direct')),
+  reporter_id uuid not null references auth.users (id) on delete cascade,
+  reason text not null check (char_length(trim(reason)) between 1 and 500),
+  status text not null default 'pending' check (status in ('pending', 'resolved', 'dismissed')),
+  admin_id uuid references auth.users (id) on delete set null,
+  admin_action text check (admin_action in ('delete_message', 'mute_sender', 'dismiss')),
+  resolved_at timestamptz,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists message_reports_status_idx on public.message_reports (status, created_at);
+create index if not exists message_reports_message_idx on public.message_reports (message_id, message_type);
 
 -- Missed questions. A correct answer in a review session deletes the row.
 create table if not exists public.review_queue (
@@ -322,8 +392,8 @@ declare
   v_code text;
   v_group public.class_groups;
 begin
-  if auth.uid() is null then
-    raise exception 'You must be signed in.';
+  if auth.uid() is null or not public.is_admin() then
+    raise exception 'Only a class admin can create class groups.';
   end if;
 
   if public.is_banned() then
@@ -618,6 +688,11 @@ alter table public.attempts enable row level security;
 alter table public.attempt_answers enable row level security;
 alter table public.review_queue enable row level security;
 alter table public.messages enable row level security;
+alter table public.class_message_attachments enable row level security;
+alter table public.class_message_read_receipts enable row level security;
+alter table public.class_message_reactions enable row level security;
+alter table public.pinned_class_messages enable row level security;
+alter table public.message_reports enable row level security;
 alter table public.study_books enable row level security;
 
 -- Admin audit trail: written only through admin_log_action, read by admins.
@@ -1080,6 +1155,145 @@ create policy "messages_insert_class_members"
 drop policy if exists "messages_delete_admin" on public.messages;
 create policy "messages_delete_admin"
   on public.messages for delete
+  to authenticated
+  using (public.is_admin());
+
+-- Class message attachments: group members can read attachments of messages in their groups; senders can upload; admins can read/delete all.
+drop policy if exists "class_message_attachments_select_class_members" on public.class_message_attachments;
+create policy "class_message_attachments_select_class_members"
+  on public.class_message_attachments for select
+  to authenticated
+  using (
+    exists (
+      select 1 from public.messages m
+      where m.id = class_message_attachments.message_id
+        and public.is_class_member(m.group_id)
+    )
+  );
+
+drop policy if exists "class_message_attachments_insert_sender" on public.class_message_attachments;
+create policy "class_message_attachments_insert_sender"
+  on public.class_message_attachments for insert
+  to authenticated
+  with check (
+    (select auth.uid()) = sender_id
+    and exists (
+      select 1 from public.messages m
+      where m.id = class_message_attachments.message_id
+        and public.is_class_member(m.group_id)
+        and not public.is_banned()
+    )
+  );
+
+drop policy if exists "class_message_attachments_delete_admin" on public.class_message_attachments;
+create policy "class_message_attachments_delete_admin"
+  on public.class_message_attachments for delete
+  to authenticated
+  using (public.is_admin());
+
+-- Class message read receipts: members can read and write their own receipts for messages in their groups.
+drop policy if exists "class_message_read_receipts_select_class_members" on public.class_message_read_receipts;
+create policy "class_message_read_receipts_select_class_members"
+  on public.class_message_read_receipts for select
+  to authenticated
+  using (
+    exists (
+      select 1 from public.messages m
+      where m.id = class_message_read_receipts.message_id
+        and public.is_class_member(m.group_id)
+    )
+  );
+
+drop policy if exists "class_message_read_receipts_insert_own" on public.class_message_read_receipts;
+create policy "class_message_read_receipts_insert_own"
+  on public.class_message_read_receipts for insert
+  to authenticated
+  with check (
+    (select auth.uid()) = user_id
+    and exists (
+      select 1 from public.messages m
+      where m.id = class_message_read_receipts.message_id
+        and public.is_class_member(m.group_id)
+    )
+  );
+
+-- Class message reactions: members can read reactions and add/remove their own.
+drop policy if exists "class_message_reactions_select_class_members" on public.class_message_reactions;
+create policy "class_message_reactions_select_class_members"
+  on public.class_message_reactions for select
+  to authenticated
+  using (
+    exists (
+      select 1 from public.messages m
+      where m.id = class_message_reactions.message_id
+        and public.is_class_member(m.group_id)
+    )
+  );
+
+drop policy if exists "class_message_reactions_insert_own" on public.class_message_reactions;
+create policy "class_message_reactions_insert_own"
+  on public.class_message_reactions for insert
+  to authenticated
+  with check (
+    (select auth.uid()) = user_id
+    and exists (
+      select 1 from public.messages m
+      where m.id = class_message_reactions.message_id
+        and public.is_class_member(m.group_id)
+    )
+  );
+
+drop policy if exists "class_message_reactions_delete_own" on public.class_message_reactions;
+create policy "class_message_reactions_delete_own"
+  on public.class_message_reactions for delete
+  to authenticated
+  using (
+    (select auth.uid()) = user_id
+    and exists (
+      select 1 from public.messages m
+      where m.id = class_message_reactions.message_id
+        and public.is_class_member(m.group_id)
+    )
+  );
+
+-- Pinned class messages: members can read pins of their groups; admins can create/delete any pin.
+drop policy if exists "pinned_class_messages_select_class_members" on public.pinned_class_messages;
+create policy "pinned_class_messages_select_class_members"
+  on public.pinned_class_messages for select
+  to authenticated
+  using (public.is_class_member(group_id));
+
+drop policy if exists "pinned_class_messages_insert_admin" on public.pinned_class_messages;
+create policy "pinned_class_messages_insert_admin"
+  on public.pinned_class_messages for insert
+  to authenticated
+  with check (
+    (select auth.uid()) = pinned_by
+    and public.is_admin()
+  );
+
+drop policy if exists "pinned_class_messages_delete_admin" on public.pinned_class_messages;
+create policy "pinned_class_messages_delete_admin"
+  on public.pinned_class_messages for delete
+  to authenticated
+  using (public.is_admin());
+
+-- Message reports: users can insert reports on messages they can see; admins can read and resolve all.
+drop policy if exists "message_reports_insert_reporter" on public.message_reports;
+create policy "message_reports_insert_reporter"
+  on public.message_reports for insert
+  to authenticated
+  with check ((select auth.uid()) = reporter_id);
+
+drop policy if exists "message_reports_select_admin" on public.message_reports;
+create policy "message_reports_select_admin"
+  on public.message_reports for select
+  to authenticated
+  using (public.is_admin());
+
+drop policy if exists "message_reports_update_admin" on public.message_reports;
+create policy "message_reports_update_admin"
+  on public.message_reports for update
   to authenticated
   using (public.is_admin());
 
@@ -2519,11 +2733,304 @@ begin
 
   update public.messages
   set body = trim(p_body),
-      updated_at = now()
+      edited_at = now()
   where id = p_message_id;
 
   if not found then
     raise exception 'Message not found.';
+  end if;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Admin action: list direct messages with search. Admin only.
+-- ---------------------------------------------------------------------------
+
+create or replace function public.admin_list_direct_messages(
+  p_search text default null,
+  p_limit int default 50,
+  p_offset int default 0
+)
+returns table (
+  id uuid,
+  conversation_id uuid,
+  sender_id uuid,
+  sender_name text,
+  sender_email text,
+  recipient_id uuid,
+  recipient_name text,
+  recipient_email text,
+  body text,
+  created_at timestamptz
+)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if auth.uid() is null or not public.is_admin() then
+    raise exception 'Only an admin can list direct messages.';
+  end if;
+
+  return query
+  select
+    dm.id,
+    dm.conversation_id,
+    dm.sender_id,
+    s.display_name as sender_name,
+    s.email as sender_email,
+    cp2.user_id as recipient_id,
+    r.display_name as recipient_name,
+    r.email as recipient_email,
+    dm.body,
+    dm.created_at
+  from public.direct_messages dm
+  join public.profiles s on s.id = dm.sender_id
+  join public.conversation_participants cp1 on cp1.conversation_id = dm.conversation_id
+  join public.conversation_participants cp2 on cp2.conversation_id = dm.conversation_id and cp2.user_id <> dm.sender_id
+  join public.profiles r on r.id = cp2.user_id
+  where (p_search is null or dm.body ilike '%' || p_search || '%')
+  order by dm.created_at desc
+  limit p_limit
+  offset p_offset;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Admin action: edit any direct message. Admin only.
+-- ---------------------------------------------------------------------------
+
+create or replace function public.admin_edit_direct_message(
+  p_message_id uuid,
+  p_body text
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if auth.uid() is null or not public.is_admin() then
+    raise exception 'Only an admin can edit direct messages.';
+  end if;
+
+  if char_length(trim(coalesce(p_body, ''))) < 1 then
+    raise exception 'Message cannot be empty.';
+  end if;
+
+  update public.direct_messages
+  set body = trim(p_body),
+      edited_at = now()
+  where id = p_message_id;
+
+  if not found then
+    raise exception 'Direct message not found.';
+  end if;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Admin action: delete any direct message. Admin only.
+-- ---------------------------------------------------------------------------
+
+create or replace function public.admin_delete_direct_message(
+  p_message_id uuid
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if auth.uid() is null or not public.is_admin() then
+    raise exception 'Only an admin can delete direct messages.';
+  end if;
+
+  delete from public.direct_messages
+  where id = p_message_id;
+
+  if not found then
+    raise exception 'Direct message not found.';
+  end if;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- User action: report a message (class chat or direct). Anyone can report.
+-- ---------------------------------------------------------------------------
+
+create or replace function public.report_message(
+  p_message_id uuid,
+  p_message_type text,
+  p_reason text
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if auth.uid() is null then
+    raise exception 'You must be signed in to report a message.';
+  end if;
+
+  if char_length(trim(coalesce(p_reason, ''))) < 1 then
+    raise exception 'A reason is required.';
+  end if;
+
+  if p_message_type not in ('class', 'direct') then
+    raise exception 'Invalid message type.';
+  end if;
+
+  insert into public.message_reports (message_id, message_type, reporter_id, reason)
+  values (p_message_id, p_message_type, auth.uid(), trim(p_reason));
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Admin action: get message reports. Admin only.
+-- ---------------------------------------------------------------------------
+
+create or replace function public.admin_get_message_reports(
+  p_status text default 'pending'
+)
+returns table (
+  id uuid,
+  message_id uuid,
+  message_type text,
+  reporter_id uuid,
+  reporter_name text,
+  reason text,
+  status text,
+  admin_id uuid,
+  admin_action text,
+  resolved_at timestamptz,
+  created_at timestamptz
+)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if auth.uid() is null or not public.is_admin() then
+    raise exception 'Only an admin can view message reports.';
+  end if;
+
+  return query
+  select
+    mr.id,
+    mr.message_id,
+    mr.message_type,
+    mr.reporter_id,
+    p.display_name as reporter_name,
+    mr.reason,
+    mr.status,
+    mr.admin_id,
+    mr.admin_action,
+    mr.resolved_at,
+    mr.created_at
+  from public.message_reports mr
+  join public.profiles p on p.id = mr.reporter_id
+  where mr.status = p_status
+  order by mr.created_at desc;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Admin action: resolve a message report. Admin only.
+-- ---------------------------------------------------------------------------
+
+create or replace function public.admin_resolve_report(
+  p_report_id uuid,
+  p_action text
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_message_id uuid;
+  v_message_type text;
+  v_sender_id uuid;
+begin
+  if auth.uid() is null or not public.is_admin() then
+    raise exception 'Only an admin can resolve reports.';
+  end if;
+
+  if p_action not in ('delete_message', 'mute_sender', 'dismiss') then
+    raise exception 'Invalid action.';
+  end if;
+
+  select message_id, message_type into v_message_id, v_message_type
+  from public.message_reports
+  where id = p_report_id and status = 'pending';
+
+  if not found then
+    raise exception 'Report not found or already resolved.';
+  end if;
+
+  if p_action = 'delete_message' then
+    if v_message_type = 'class' then
+      delete from public.messages where id = v_message_id;
+    elsif v_message_type = 'direct' then
+      delete from public.direct_messages where id = v_message_id;
+    end if;
+  elsif p_action = 'mute_sender' then
+    select sender_id into v_sender_id
+    from public.direct_messages
+    where id = v_message_id;
+
+    if not found then
+      select user_id into v_sender_id
+      from public.messages
+      where id = v_message_id;
+    end if;
+
+    update public.profiles
+    set ban_expires_at = now() + interval '24 hours',
+        updated_at = now()
+    where id = v_sender_id;
+  end if;
+
+  update public.message_reports
+  set status = 'resolved',
+      admin_id = auth.uid(),
+      admin_action = p_action,
+      resolved_at = now()
+  where id = p_report_id;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Admin action: set temporary mute on a user. Admin only.
+-- ---------------------------------------------------------------------------
+
+create or replace function public.admin_set_mute(
+  p_user_id uuid,
+  p_expires_at timestamptz
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if auth.uid() is null or not public.is_admin() then
+    raise exception 'Only an admin can mute users.';
+  end if;
+
+  if p_user_id = auth.uid() then
+    raise exception 'You cannot mute your own admin account.';
+  end if;
+
+  update public.profiles
+  set ban_expires_at = p_expires_at,
+      updated_at = now()
+  where id = p_user_id;
+
+  if not found then
+    raise exception 'User not found.';
   end if;
 end;
 $$;
@@ -2554,6 +3061,13 @@ revoke all on function public.admin_get_notes(uuid) from public, anon, authentic
 revoke all on function public.admin_add_note(uuid, text) from public, anon, authenticated;
 revoke all on function public.admin_edit_note(uuid, text) from public, anon, authenticated;
 revoke all on function public.admin_delete_note(uuid) from public, anon, authenticated;
+revoke all on function public.admin_list_direct_messages(text, int, int) from public, anon, authenticated;
+revoke all on function public.admin_edit_direct_message(uuid, text) from public, anon, authenticated;
+revoke all on function public.admin_delete_direct_message(uuid) from public, anon, authenticated;
+revoke all on function public.report_message(uuid, text, text) from public, anon, authenticated;
+revoke all on function public.admin_get_message_reports(text) from public, anon, authenticated;
+revoke all on function public.admin_resolve_report(uuid, text) from public, anon, authenticated;
+revoke all on function public.admin_set_mute(uuid, timestamptz) from public, anon, authenticated;
 
 grant execute on function public.admin_bulk_action(uuid[], text, text) to authenticated;
 grant execute on function public.admin_edit_message(uuid, text) to authenticated;
@@ -2561,4 +3075,11 @@ grant execute on function public.admin_get_notes(uuid) to authenticated;
 grant execute on function public.admin_add_note(uuid, text) to authenticated;
 grant execute on function public.admin_edit_note(uuid, text) to authenticated;
 grant execute on function public.admin_delete_note(uuid) to authenticated;
+grant execute on function public.admin_list_direct_messages(text, int, int) to authenticated;
+grant execute on function public.admin_edit_direct_message(uuid, text) to authenticated;
+grant execute on function public.admin_delete_direct_message(uuid) to authenticated;
+grant execute on function public.report_message(uuid, text, text) to authenticated;
+grant execute on function public.admin_get_message_reports(text) to authenticated;
+grant execute on function public.admin_resolve_report(uuid, text) to authenticated;
+grant execute on function public.admin_set_mute(uuid, timestamptz) to authenticated;
 

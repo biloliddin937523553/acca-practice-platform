@@ -33,6 +33,8 @@ import { SystemStats } from '@/components/SystemStats';
 import { useAdminConsole } from '@/app/admin/useAdminConsole';
 import { StudentActivityModal } from '@/app/admin/StudentActivityModal';
 import { MessagesSection } from '@/app/admin/MessagesSection';
+import { AdminDirectMessagesSection } from '@/app/admin/AdminDirectMessagesSection';
+import { AdminMessageReportsSection } from '@/app/admin/AdminMessageReportsSection';
 import { AuditLogSection } from '@/app/admin/AuditLogSection';
 import type { AdminAccount, AccountSort } from '@/app/admin/types';
 import { MAX_RULES_LENGTH } from '@/lib/classRules';
@@ -73,6 +75,18 @@ export default function AdminPage() {
     messageGroupFilter,
     setMessageGroupFilter,
     messageLoading,
+    dmSearchInput,
+    setDmSearchInput,
+    dmPage,
+    setDmPage,
+    dmLoading,
+    dmError,
+    directMessages,
+    reports,
+    reportsLoading,
+    reportsError,
+    deleteDirectMessage,
+    resolveReport,
     rulesDraft,
     setRulesDraft,
     rulesUpdatedAt,
@@ -83,6 +97,9 @@ export default function AdminPage() {
     saveRules,
     renameGroup,
     deleteGroup,
+    createGroup,
+    createGroupDraft,
+    setCreateGroupDraft,
     removeMember,
     deleteMessage,
     editMessage,
@@ -400,12 +417,12 @@ export default function AdminPage() {
         <div>
           <p className="eyebrow">Class admin</p>
           <h1 className="page-title">Admin area</h1>
-          <p className="page-subtitle">
-            See every registered account, send password resets, review saved attempts, upload private
-            study books, set class rules, manage class groups, read and delete messages, view the
-            audit log, and ban or unban accounts. Changes apply to the cloud database and are checked
-            again by Row Level Security.
-          </p>
+            <p className="page-subtitle">
+              See every registered account, send password resets, review saved attempts, upload private
+              study books, set class rules, manage class groups, read and delete messages, review direct
+              messages and message reports, view the audit log, and ban or unban accounts. Changes apply
+              to the cloud database and are checked again by Row Level Security.
+            </p>
         </div>
         <button
           type="button"
@@ -520,6 +537,12 @@ export default function AdminPage() {
         </a>
         <a href="#admin-messages" className="admin-jump-link">
           Messages
+        </a>
+        <a href="#admin-direct-messages" className="admin-jump-link">
+          Direct messages
+        </a>
+        <a href="#admin-message-reports" className="admin-jump-link">
+          Message reports
         </a>
         <a href="#admin-banned" className="admin-jump-link">
           Banned ({bannedCount})
@@ -644,15 +667,44 @@ export default function AdminPage() {
             <div className="admin-section-head" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
               <div style={{ minWidth: 0 }}>
                 <h2>Manage class groups</h2>
-                <p className="section-subtitle">
-                  Rename or delete any group, remove a member, copy join codes, or ban members.
-                </p>
+                  <p className="section-subtitle">
+                    Create, rename or delete any group, remove a member, copy join codes, or ban members.
+                  </p>
               </div>
               <span className="chip chip-soft">
                 <Users size={14} aria-hidden="true" />
                 {groups.length} group{groups.length === 1 ? '' : 's'}
               </span>
             </div>
+
+            <form
+              className="form-row admin-create-group-row"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void createGroup();
+              }}
+            >
+              <label className="sr-only" htmlFor="admin-create-group-name">
+                New class group name
+              </label>
+              <input
+                id="admin-create-group-name"
+                className="input"
+                type="text"
+                maxLength={60}
+                value={createGroupDraft}
+                onChange={(event) => setCreateGroupDraft(event.target.value)}
+                placeholder="e.g. FR Tuesday Group"
+              />
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={busyKey !== null || createGroupDraft.trim().length === 0}
+              >
+                {busyKey === 'group-create' ? 'Creating…' : 'Create group'}
+              </button>
+            </form>
+
             {groups.length === 0 ? (
               <div className="card admin-empty">No class groups exist yet.</div>
             ) : (
@@ -792,6 +844,24 @@ export default function AdminPage() {
             loading={messageLoading}
           />
 
+          <AdminDirectMessagesSection
+            messages={directMessages}
+            loading={dmLoading}
+            error={dmError}
+            searchInput={dmSearchInput}
+            setSearchInput={setDmSearchInput}
+            page={dmPage}
+            setPage={setDmPage}
+            deleteDirectMessage={deleteDirectMessage}
+          />
+
+          <AdminMessageReportsSection
+            reports={reports}
+            loading={reportsLoading}
+            error={reportsError}
+            resolveReport={resolveReport}
+          />
+
           <section className="card admin-section admin-section-anchor" id="admin-banned" aria-label="Banned users">
             <div className="admin-section-head" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
               <div style={{ minWidth: 0 }}>
@@ -855,6 +925,10 @@ export default function AdminPage() {
             <div className="study-book-admin-grid">
               <StudyBookManager paper="fr" />
               <StudyBookManager paper="tx" />
+              <StudyBookManager paper="kaplan-fr" />
+              <StudyBookManager paper="kaplan-tx" />
+              <StudyBookManager paper="bpp-fr" />
+              <StudyBookManager paper="bpp-tx" />
             </div>
           </section>
 

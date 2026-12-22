@@ -8,14 +8,24 @@ import { DEFAULT_CLASS_RULES, MAX_RULES_LENGTH } from '@/lib/classRules';
 import { getSupabaseClient } from '@/lib/supabase/client';
 import { uiErrorMessage } from '@/lib/errors';
 import { toCsv, downloadCsv } from '@/lib/csv';
+import {
+  getAdminDirectMessages,
+  adminEditDirectMessage,
+  adminDeleteDirectMessage,
+  getAdminMessageReports,
+  resolveMessageReport,
+  adminSetMute,
+} from '@/lib/messaging';
 import { useProgress } from '@/components/ProgressProvider';
 import type {
   AdminAccount,
+  AdminDirectMessage,
   AdminGroup,
   AdminMember,
   AdminMessage,
   AdminNote,
   AccountSort,
+  MessageReport,
   SystemStats,
 } from './types';
 import { useConfirm } from './useConfirm';
@@ -77,9 +87,21 @@ export function useAdminConsole() {
   const [messageLoading, setMessageLoading] = useState(false);
   const [messageError, setMessageError] = useState<string | null>(null);
 
+  const [dmSearchInput, setDmSearchInput] = useState('');
+  const [dmPage, setDmPage] = useState(1);
+  const [dmLoading, setDmLoading] = useState(false);
+  const [dmError, setDmError] = useState<string | null>(null);
+  const [directMessages, setDirectMessages] = useState<AdminDirectMessage[]>([]);
+  const [directMessagesTotal, setDirectMessagesTotal] = useState(0);
+
+  const [reports, setReports] = useState<MessageReport[]>([]);
+  const [reportsLoading, setReportsLoading] = useState(false);
+  const [reportsError, setReportsError] = useState<string | null>(null);
+
   const [rulesDraft, setRulesDraft] = useState(DEFAULT_CLASS_RULES);
   const [rulesUpdatedAt, setRulesUpdatedAt] = useState<string | null>(null);
   const [groupDrafts, setGroupDraftsState] = useState<Record<string, string>>({});
+  const [createGroupDraft, setCreateGroupDraft] = useState('');
 
   const [accounts, setAccounts] = useState<AdminAccount[]>([]);
   const [groups, setGroups] = useState<AdminGroup[]>([]);
@@ -166,7 +188,7 @@ const [statsLoading, setStatsLoading] = useState(false);
       key: string,
       action: () => Promise<void>,
       audit?: {
-        action: 'ban' | 'unban' | 'role_change' | 'group_rename' | 'group_delete' | 'member_remove' | 'message_delete' | 'rules_update' | 'study_book_upload' | 'study_book_remove';
+        action: 'ban' | 'unban' | 'role_change' | 'group_rename' | 'group_delete' | 'group_create' | 'member_remove' | 'message_delete' | 'rules_update' | 'study_book_upload' | 'study_book_remove';
         targetType: string;
         targetId?: string | null;
         targetLabel?: string | null;
@@ -456,14 +478,6 @@ const [statsLoading, setStatsLoading] = useState(false);
   }, [user, isAdmin, messagePage, messageSearch, messageGroupFilter]);
 
   useEffect(() => {
-    if (!(ready && supabaseEnabled && user && isAdmin)) return;
-    const timer = window.setTimeout(() => {
-      void loadCore();
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, [ready, supabaseEnabled, user, isAdmin, loadCore]);
-
-  useEffect(() => {
     const timer = window.setTimeout(() => setMessagePage(1), 0);
     return () => window.clearTimeout(timer);
   }, [messageSearch, messageGroupFilter]);
@@ -564,6 +578,23 @@ const [statsLoading, setStatsLoading] = useState(false);
       targetId: group.id,
       targetLabel: group.name,
       detail: { name: group.name },
+    });
+  };
+
+  const createGroup = async () => {
+    const cleanName = createGroupDraft.trim();
+    if (!cleanName) throw new Error('Enter a name for the class group.');
+    if (cleanName.length > 60) throw new Error('Keep the group name under 60 characters.');
+    const supabase = getSupabaseClient();
+    if (!supabase || !user) return;
+    const { error } = await supabase.rpc('create_class', { p_name: cleanName });
+    if (error) throw error;
+    setCreateGroupDraft('');
+    setNotice(`Class group "${cleanName}" created.`);
+    await runAdminAction('group-create', () => loadCore(), {
+      action: 'group_create',
+      targetType: 'class_group',
+      targetLabel: cleanName,
     });
   };
 
@@ -910,6 +941,119 @@ const [statsLoading, setStatsLoading] = useState(false);
   };
 
   // ---------------------------------------------------------------------------
+  // Admin: direct messages
+  // ---------------------------------------------------------------------------
+
+  const loadDirectMessages = useCallback(async () => {
+    const supabase = getSupabaseClient();
+    if (!supabase || !user || !isAdmin) return;
+
+    setDmLoading(true);
+    setDmError(null);
+    try {
+      const list = await getAdminDirectMessages(dmSearchInput, 50, (dmPage - 1) * 50);
+      setDirectMessages(list);
+      // Count is approximate; set from the RPC response length for pagination
+      setDirectMessagesTotal(list.length);
+    } catch (caught) {
+      setDmError(uiErrorMessage(caught));
+    } finally {
+      setDmLoading(false);
+    }
+  }, [dmSearchInput, dmPage, user, isAdmin]);
+
+  const loadReports = useCallback(async () => {
+    const supabase = getSupabaseClient();
+    if (!supabase || !user || !isAdmin) return;
+
+    setReportsLoading(true);
+    setReportsError(null);
+    try {
+      const list = await getAdminMessageReports('pending');
+      setReports(list);
+    } catch (caught) {
+      setReportsError(uiErrorMessage(caught));
+    } finally {
+      setReportsLoading(false);
+    }
+  }, [user, isAdmin]);
+
+  const editDirectMessage = async (messageId: string, newBody: string): Promise<void> => {
+    if (!newBody.trim()) {
+      setActionError('Message cannot be empty.');
+      return;
+    }
+    try {
+      await adminEditDirectMessage(messageId, newBody.trim());
+      setNotice('Direct message edited.');
+      await loadDirectMessages();
+      await runAdminAction('edit-direct-message', () => loadDirectMessages(), {
+        action: 'message_delete',
+        targetType: 'direct_message',
+        targetId: messageId,
+        targetLabel: newBody.trim().slice(0, 80),
+      });
+    } catch (caught) {
+      setActionError(uiErrorMessage(caught));
+    }
+  };
+
+  const deleteDirectMessage = async (messageId: string): Promise<void> => {
+    const ok = await confirm({
+      id: `delete-direct-message-${messageId}`,
+      title: 'Delete this direct message?',
+      message: 'This cannot be undone.',
+      destructive: true,
+      confirmLabel: 'Delete message',
+    });
+    if (ok === null) return;
+    try {
+      await adminDeleteDirectMessage(messageId);
+      setNotice('Direct message deleted.');
+      await loadDirectMessages();
+      await runAdminAction('delete-direct-message', () => loadDirectMessages(), {
+        action: 'message_delete',
+        targetType: 'direct_message',
+        targetId: messageId,
+      });
+    } catch (caught) {
+      setActionError(uiErrorMessage(caught));
+    }
+  };
+
+  const resolveReport = async (report: MessageReport, action: 'delete_message' | 'mute_sender' | 'dismiss'): Promise<void> => {
+    try {
+      await resolveMessageReport(report.id, action);
+      setNotice('Report resolved.');
+      await loadReports();
+      await runAdminAction('resolve-report', () => loadReports(), {
+        action: 'message_delete',
+        targetType: 'message_report',
+        targetId: report.id,
+        targetLabel: `Report ${report.id}`,
+        detail: { reportId: report.id, action },
+      });
+      if (action === 'mute_sender' && report.reporterId) {
+        // Mute for 24 hours
+        const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+        await adminSetMute(report.reporterId, expiresAt);
+      }
+    } catch (caught) {
+      setActionError(uiErrorMessage(caught));
+    }
+  };
+
+  useEffect(() => {
+    if (!(ready && supabaseEnabled && user && isAdmin)) return;
+    const timer = window.setTimeout(() => {
+      void loadCore();
+      void loadDirectMessages();
+      void loadReports();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [ready, supabaseEnabled, user, isAdmin, loadCore, loadDirectMessages, loadReports]);
+
+  // ---------------------------------------------------------------------------
   // Export accounts CSV
   // ---------------------------------------------------------------------------
 
@@ -1031,8 +1175,21 @@ const [statsLoading, setStatsLoading] = useState(false);
     setMessagePage,
     groupDrafts,
     setGroupDraft,
+    createGroupDraft,
+    setCreateGroupDraft,
     messageLoading,
     messageError,
+    dmSearchInput,
+    setDmSearchInput,
+    dmPage,
+    setDmPage,
+    dmLoading,
+    dmError,
+    directMessages,
+    directMessagesTotal,
+    reports,
+    reportsLoading,
+    reportsError,
     totalPages: Math.max(1, Math.ceil(messagesTotal / MESSAGE_PAGE_SIZE)),
     rulesDraft,
     setRulesDraft,
@@ -1053,9 +1210,15 @@ const [statsLoading, setStatsLoading] = useState(false);
     saveRules,
     renameGroup,
     deleteGroup,
+    createGroup,
     removeMember,
     deleteMessage,
     editMessage,
+    loadDirectMessages,
+    editDirectMessage,
+    deleteDirectMessage,
+    loadReports,
+    resolveReport,
     sendPasswordReset,
     setBan: openBanDialog,
     banAccount,

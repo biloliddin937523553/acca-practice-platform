@@ -8,7 +8,6 @@ import {
   Copy,
   Crown,
   LogIn,
-  Plus,
   RefreshCw,
   UserPlus,
   Users,
@@ -86,9 +85,8 @@ export default function ClassPage() {
   const [savingName, setSavingName] = useState(false);
   const [nameSaved, setNameSaved] = useState(false);
 
-  const [className, setClassName] = useState('');
   const [joinCode, setJoinCode] = useState('');
-  const [busyAction, setBusyAction] = useState<'create' | 'join' | null>(null);
+  const [busyAction, setBusyAction] = useState<'join' | null>(null);
   const [leavingId, setLeavingId] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
@@ -271,37 +269,6 @@ export default function ClassPage() {
     }
   };
 
-  const handleCreate = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    clearMessages();
-    if (isBanned) {
-      setActionError('Your account is banned. You cannot create or join class groups.');
-      return;
-    }
-    const cleanName = className.trim();
-    if (!cleanName) {
-      setActionError('Enter a name for the class group.');
-      return;
-    }
-    const supabase = getSupabaseClient();
-    if (!supabase) return;
-    setBusyAction('create');
-    try {
-      const { error } = await supabase.rpc('create_class', { p_name: cleanName });
-      if (error) {
-        setActionError(uiErrorMessage(error));
-        return;
-      }
-      setClassName('');
-      setNotice('Class group created. Share the join code with your classmates.');
-      await loadGroups();
-    } catch (caught) {
-      setActionError(uiErrorMessage(caught));
-    } finally {
-      setBusyAction(null);
-    }
-  };
-
   const handleJoin = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     clearMessages();
@@ -371,7 +338,7 @@ export default function ClassPage() {
         <p className="eyebrow">Class group</p>
         <h1 className="page-title">Latest scores, side by side</h1>
         <p className="page-subtitle">
-          Create a group for your class or join one with a code. Members can see each other&apos;s
+          Join a class group with a code from a classmate. Members can see each other&apos;s
           latest FR result, chat in a group chat room and encourage each other to keep going.
         </p>
       </div>
@@ -578,41 +545,6 @@ export default function ClassPage() {
           </form>
         </section>
 
-        <section className="card class-form-card class-create-card">
-          <div className="class-card-head">
-            <span className="class-icon class-icon-blue">
-              <Plus size={20} aria-hidden="true" />
-            </span>
-            <div>
-              <h2>Create a class group</h2>
-              <p>Give your group a name. You can share the code straight away.</p>
-            </div>
-          </div>
-          <form className="form-row" onSubmit={handleCreate}>
-            <label className="sr-only" htmlFor="class-name">
-              Class group name
-            </label>
-            <input
-              id="class-name"
-              className="input"
-              type="text"
-              maxLength={50}
-              value={className}
-              onChange={(event) => setClassName(event.target.value)}
-              placeholder="e.g. FR Tuesday Group"
-              autoComplete="off"
-              disabled={isBanned}
-            />
-            <button
-              type="submit"
-              className="btn btn-primary"
-              disabled={busyAction === 'create' || isBanned}
-            >
-              {busyAction === 'create' ? 'Creating…' : 'Create group'}
-            </button>
-          </form>
-        </section>
-
         <section className="card class-form-card class-about-card">
           <div className="class-card-head">
             <span className="class-icon class-icon-slate">
@@ -669,7 +601,7 @@ export default function ClassPage() {
             <Users size={28} aria-hidden="true" />
           </span>
           <h2>You are not in a class group yet</h2>
-          <p>Create a group above and share the code, or join a group with a code from a classmate.</p>
+          <p>Ask a class admin to create a group, or join one with a code from a classmate.</p>
         </div>
       ) : (
         <div className="class-groups-list">

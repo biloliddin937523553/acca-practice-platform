@@ -1,6 +1,7 @@
 import { getSupabaseClient } from '@/lib/supabase/client';
 import { uiErrorMessage } from '@/lib/errors';
 import type {
+  AdminDirectMessage,
   AttachmentInfo,
   ChatUser,
   Conversation,
@@ -8,6 +9,7 @@ import type {
   DirectMessage,
   GroupInfo,
   MessageReaction,
+  MessageReport,
   ProfileRow,
   Sticker,
 } from '@/types';
@@ -637,3 +639,390 @@ export async function getStickers(): Promise<Sticker[]> {
 }
 
 export { uiErrorMessage };
+
+// ---------------------------------------------------------------------------
+// Class chat: send text message
+// ---------------------------------------------------------------------------
+
+/** Sends a text message in a class group chat. Optionally replies to another message. Returns the new message id. */
+export async function sendClassMessage(
+  groupId: string,
+  body: string,
+  replyToId?: string | null,
+): Promise<string> {
+  const client = requireSupabase();
+  const me = (await client.auth.getUser()).data.user;
+  if (!me) throw new Error('Not signed in.');
+
+  const { data, error } = await client
+    .from('messages')
+    .insert({
+      group_id: groupId,
+      user_id: me.id,
+      body,
+      reply_to_id: replyToId ?? null,
+    })
+    .select('id')
+    .single();
+
+  if (error) throw error;
+  return String(data.id);
+}
+
+// ---------------------------------------------------------------------------
+// Class chat: upload and attach a file
+// ---------------------------------------------------------------------------
+
+/** Uploads a file attachment for a class chat message and returns the attachment id. */
+export async function uploadAndAttachClassFile(
+  groupId: string,
+  file: File,
+): Promise<string> {
+  const client = requireSupabase();
+  const me = (await client.auth.getUser()).data.user;
+  if (!me) throw new Error('Not signed in.');
+
+  // First create a placeholder message to get a message_id for the attachment.
+  const { data: msgData, error: msgError } = await client
+    .from('messages')
+    .insert({
+      group_id: groupId,
+      user_id: me.id,
+      body: '',
+    })
+    .select('id')
+    .single();
+
+  if (msgError) throw msgError;
+  const messageId = String(msgData.id);
+
+  const fileExt = file.name.split('.').pop() ?? 'bin';
+  const storagePath = `class-chats/${groupId}/${messageId}/${Date.now()}.${fileExt}`;
+
+  const { error: uploadError } = await client.storage
+    .from('chat-attachments')
+    .upload(storagePath, file, {
+      contentType: file.type,
+      upsert: false,
+    });
+
+  if (uploadError) throw uploadError;
+
+  const { data, error: attachError } = await client.rpc('create_message_attachment', {
+    p_conversation_id: groupId, // reuse existing RPC; conversation_id column is flexible
+    p_storage_path: storagePath,
+    p_file_name: file.name,
+    p_mime_type: file.type,
+    p_file_size: file.size,
+  });
+
+  if (attachError) throw attachError;
+  const attachmentId = String(data);
+
+  // Update the message to reference the attachment and set body to file name.
+  const { error: updateError } = await client
+    .from('messages')
+    .update({ attachment_id: attachmentId, body: file.name })
+    .eq('id', messageId);
+
+  if (updateError) throw updateError;
+  return messageId;
+}
+
+// ---------------------------------------------------------------------------
+// Class chat: send message with attachment
+// ---------------------------------------------------------------------------
+
+/** Sends a class chat message with an existing attachment. Returns the message id. */
+export async function sendClassMessageWithAttachment(
+  groupId: string,
+  attachmentId: string,
+  body?: string | null,
+  replyToId?: string | null,
+): Promise<string> {
+  const client = requireSupabase();
+  const me = (await client.auth.getUser()).data.user;
+  if (!me) throw new Error('Not signed in.');
+
+  const { data, error } = await client
+    .from('messages')
+    .insert({
+      group_id: groupId,
+      user_id: me.id,
+      body: body ?? null,
+      attachment_id: attachmentId,
+      reply_to_id: replyToId ?? null,
+    })
+    .select('id')
+    .single();
+
+  if (error) throw error;
+  return String(data.id);
+}
+
+// ---------------------------------------------------------------------------
+// Class chat: reactions
+// ---------------------------------------------------------------------------
+
+/** Toggles an emoji reaction on a class chat message. */
+export async function toggleClassMessageReaction(messageId: string, emoji: string): Promise<void> {
+  const client = requireSupabase();
+  const { error } = await client
+    .from('class_message_reactions')
+    .upsert(
+      { message_id: messageId, user_id: (await client.auth.getUser()).data.user?.id, emoji },
+      { onConflict: 'message_id,user_id,emoji' },
+    );
+
+  if (error) {
+    // If upsert failed because the reaction already exists, delete it instead.
+    const { error: delError } = await client
+      .from('class_message_reactions')
+      .delete()
+      .eq('message_id', messageId)
+      .eq('emoji', emoji)
+      .eq('user_id', (await client.auth.getUser()).data.user?.id);
+    if (delError) throw delError;
+  }
+}
+
+/** Gets all reactions for a class chat message. */
+export async function getClassMessageReactions(messageId: string): Promise<Array<{
+  userId: string;
+  emoji: string;
+  createdAt: string;
+}>> {
+  const client = requireSupabase();
+  const { data, error } = await client
+    .from('class_message_reactions')
+    .select('user_id, emoji, created_at')
+    .eq('message_id', messageId);
+
+  if (error) throw error;
+  return ((data ?? []) as Array<Record<string, unknown>>).map((r) => ({
+    userId: String(r.user_id),
+    emoji: String(r.emoji),
+    createdAt: String(r.created_at),
+  }));
+}
+
+// ---------------------------------------------------------------------------
+// Class chat: read receipts
+// ---------------------------------------------------------------------------
+
+/** Marks class chat messages as read by the current user. */
+export async function markClassMessagesRead(messageIds: string[]): Promise<void> {
+  if (messageIds.length === 0) return;
+  const client = requireSupabase();
+  const me = (await client.auth.getUser()).data.user;
+  if (!me) return;
+
+  const rows = messageIds.map((mid) => ({ message_id: mid, user_id: me.id }));
+  const { error } = await client
+    .from('class_message_read_receipts')
+    .upsert(rows, { onConflict: 'message_id,user_id' });
+
+  if (error) throw error;
+}
+
+// ---------------------------------------------------------------------------
+// Class chat: pinned messages
+// ---------------------------------------------------------------------------
+
+/** Gets pinned messages for a class group. */
+export async function getPinnedClassMessages(groupId: string): Promise<Array<{
+  id: string;
+  messageId: string;
+  pinnedBy: string;
+  pinnedAt: string;
+}>> {
+  const client = requireSupabase();
+  const { data, error } = await client
+    .from('pinned_class_messages')
+    .select('id, message_id, pinned_by, pinned_at')
+    .eq('group_id', groupId)
+    .order('pinned_at', { ascending: false });
+
+  if (error) throw error;
+  return ((data ?? []) as Array<Record<string, unknown>>).map((r) => ({
+    id: String(r.id),
+    messageId: String(r.message_id),
+    pinnedBy: String(r.pinned_by),
+    pinnedAt: String(r.pinned_at),
+  }));
+}
+
+/** Pins a class chat message. Admin only. */
+export async function pinClassMessage(messageId: string, groupId: string): Promise<void> {
+  const client = requireSupabase();
+  const me = (await client.auth.getUser()).data.user;
+  if (!me) throw new Error('Not signed in.');
+
+  const { error } = await client
+    .from('pinned_class_messages')
+    .insert({ message_id: messageId, group_id: groupId, pinned_by: me.id });
+
+  if (error) throw error;
+}
+
+/** Unpins a class chat message. Admin only. */
+export async function unpinClassMessage(pinId: string): Promise<void> {
+  const client = requireSupabase();
+  const { error } = await client.from('pinned_class_messages').delete().eq('id', pinId);
+  if (error) throw error;
+}
+
+// ---------------------------------------------------------------------------
+// Admin: direct message oversight
+// ---------------------------------------------------------------------------
+
+/** Fetches direct messages for admin review, with optional search. */
+export async function getAdminDirectMessages(
+  search?: string | null,
+  limit = 50,
+  offset = 0,
+): Promise<AdminDirectMessage[]> {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('admin_list_direct_messages', {
+    p_search: search ?? null,
+    p_limit: limit,
+    p_offset: offset,
+  });
+
+  if (error) throw error;
+  return ((data ?? []) as Array<Record<string, unknown>>).map((r) => ({
+    id: String(r.id),
+    conversationId: String(r.conversation_id),
+    senderId: String(r.sender_id),
+    senderName: String(r.sender_name ?? 'Unknown'),
+    senderEmail: String(r.sender_email ?? ''),
+    recipientId: String(r.recipient_id),
+    recipientName: String(r.recipient_name ?? 'Unknown'),
+    recipientEmail: String(r.recipient_email ?? ''),
+    body: String(r.body),
+    createdAt: String(r.created_at),
+  }));
+}
+
+/** Edits any direct message. Admin only. */
+export async function adminEditDirectMessage(messageId: string, body: string): Promise<void> {
+  const client = requireSupabase();
+  const { error } = await client.rpc('admin_edit_direct_message', {
+    p_message_id: messageId,
+    p_body: body,
+  });
+  if (error) throw error;
+}
+
+/** Deletes any direct message. Admin only. */
+export async function adminDeleteDirectMessage(messageId: string): Promise<void> {
+  const client = requireSupabase();
+  const { error } = await client.rpc('admin_delete_direct_message', {
+    p_message_id: messageId,
+  });
+  if (error) throw error;
+}
+
+// ---------------------------------------------------------------------------
+// Admin: message reports
+// ---------------------------------------------------------------------------
+
+/** Reports a message for moderation. */
+export async function reportMessage(
+  messageId: string,
+  messageType: 'class' | 'direct',
+  reason: string,
+): Promise<void> {
+  const client = requireSupabase();
+  const { error } = await client.rpc('report_message', {
+    p_message_id: messageId,
+    p_message_type: messageType,
+    p_reason: reason,
+  });
+  if (error) throw error;
+}
+
+/** Fetches message reports for admin review. Admin only. */
+export async function getAdminMessageReports(status = 'pending'): Promise<MessageReport[]> {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('admin_get_message_reports', {
+    p_status: status,
+  });
+
+  if (error) throw error;
+  return ((data ?? []) as Array<Record<string, unknown>>).map((r) => ({
+    id: String(r.id),
+    messageId: String(r.message_id),
+    messageType: String(r.message_type) as 'class' | 'direct',
+    reporterId: String(r.reporter_id),
+    reporterName: String(r.reporter_name ?? 'Unknown'),
+    reason: String(r.reason),
+    status: String(r.status) as 'pending' | 'resolved' | 'dismissed',
+    adminId: r.admin_id ? String(r.admin_id) : null,
+    adminAction: r.admin_action
+      ? (String(r.admin_action) as 'delete_message' | 'mute_sender' | 'dismiss')
+      : null,
+    resolvedAt: r.resolved_at ? String(r.resolved_at) : null,
+    createdAt: String(r.created_at),
+  }));
+}
+
+/** Resolves a message report. Admin only. */
+export async function resolveMessageReport(
+  reportId: string,
+  action: 'delete_message' | 'mute_sender' | 'dismiss',
+): Promise<void> {
+  const client = requireSupabase();
+  const { error } = await client.rpc('admin_resolve_report', {
+    p_report_id: reportId,
+    p_action: action,
+  });
+  if (error) throw error;
+}
+
+// ---------------------------------------------------------------------------
+// Admin: temporary mute
+// ---------------------------------------------------------------------------
+
+/** Temporarily mutes a user by setting ban_expires_at. Admin only. */
+export async function adminSetMute(userId: string, expiresAt: string): Promise<void> {
+  const client = requireSupabase();
+  const { error } = await client.rpc('admin_set_mute', {
+    p_user_id: userId,
+    p_expires_at: expiresAt,
+  });
+  if (error) throw error;
+}
+
+// ---------------------------------------------------------------------------
+// Search within a direct message conversation
+// ---------------------------------------------------------------------------
+
+/** Searches messages within a direct message conversation. */
+export async function searchDirectMessages(
+  conversationId: string,
+  query: string,
+  limit = 50,
+): Promise<DirectMessage[]> {
+  const client = requireSupabase();
+  const { data, error } = await client
+    .from('direct_messages')
+    .select('id, conversation_id, sender_id, body, attachment_id, reply_to_id, created_at, edited_at')
+    .eq('conversation_id', conversationId)
+    .ilike('body', `%${query}%`)
+    .order('created_at', { ascending: false })
+    .limit(limit);
+
+  if (error) throw error;
+  return ((data ?? []) as Array<Record<string, unknown>>).map((m) => ({
+    id: String(m.id),
+    conversationId: String(m.conversation_id),
+    senderId: String(m.sender_id),
+    body: String(m.body),
+    attachmentId: (m.attachment_id as string | null) ?? null,
+    replyToId: (m.reply_to_id as string | null) ?? null,
+    createdAt: String(m.created_at),
+    editedAt: (m.edited_at as string | null) ?? null,
+  }));
+}
+

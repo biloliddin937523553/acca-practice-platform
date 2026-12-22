@@ -179,6 +179,14 @@ export interface ChatMessage {
   body: string;
   createdAt: string;
   isMe: boolean;
+  attachmentId?: string | null;
+  attachment?: AttachmentInfo | null;
+  replyToId?: string | null;
+  replyToBody?: string | null;
+  replyToAuthor?: string | null;
+  editedAt?: string | null;
+  reactions?: Array<{ userId: string; emoji: string; createdAt: string }>;
+  myReaction?: string | null;
 }
 
 export interface ClassGroup {
@@ -355,4 +363,33 @@ export interface SystemStats {
   totalAttempts: number;
   avgScorePct: number | null;
   storageBytes: number | null;
+}
+
+/** A direct message visible to admins, with sender and recipient details. */
+export interface AdminDirectMessage {
+  id: string;
+  conversationId: string;
+  senderId: string;
+  senderName: string;
+  senderEmail: string;
+  recipientId: string;
+  recipientName: string;
+  recipientEmail: string;
+  body: string;
+  createdAt: string;
+}
+
+/** A message report submitted by a user for moderation. */
+export interface MessageReport {
+  id: string;
+  messageId: string;
+  messageType: 'class' | 'direct';
+  reporterId: string;
+  reporterName: string;
+  reason: string;
+  status: 'pending' | 'resolved' | 'dismissed';
+  adminId: string | null;
+  adminAction: 'delete_message' | 'mute_sender' | 'dismiss' | null;
+  resolvedAt: string | null;
+  createdAt: string;
 }

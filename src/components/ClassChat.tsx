@@ -1,39 +1,30 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { MessageCircle, Send, XCircle } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { MessageCircle, XCircle, Pin } from 'lucide-react';
 import { useProgress } from '@/components/ProgressProvider';
 import { getSupabaseClient } from '@/lib/supabase/client';
 import { uiErrorMessage } from '@/lib/errors';
-import type { ChatMessage, ClassGroup } from '@/types';
-
-interface MessageRow {
-  id: string;
-  group_id: string;
-  user_id: string;
-  body: string;
-  created_at: string;
-}
+import type { ClassGroup, ChatMessage } from '@/types';
+import {
+  markClassMessagesRead,
+  getPinnedClassMessages,
+  reportMessage,
+} from '@/lib/messaging';
+import { ClassMessageItem } from './ClassMessageItem';
+import { ClassComposer } from './ClassComposer';
 
 interface ProfileRow {
   id: string;
   display_name: string | null;
 }
 
-const MAX_LENGTH = 1000;
-
-function formatMessageTime(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return '—';
-  const time = date.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-  const now = new Date();
-  const sameDay =
-    date.getFullYear() === now.getFullYear() &&
-    date.getMonth() === now.getMonth() &&
-    date.getDate() === now.getDate();
-  if (sameDay) return time;
-  const day = date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-  return `${day}, ${time}`;
+interface AttachmentRow {
+  id: string;
+  storage_path: string;
+  file_name: string;
+  mime_type: string;
+  file_size: number;
 }
 
 export function ClassChat({
@@ -47,12 +38,10 @@ export function ClassChat({
 }) {
   const { isBanned, banReason } = useProgress();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [pinned, setPinned] = useState<Array<{ id: string; messageId: string; pinnedBy: string; pinnedAt: string }>>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [draft, setDraft] = useState('');
-  const [sending, setSending] = useState(false);
   const listRef = useRef<HTMLDivElement | null>(null);
-  const sendingRef = useRef(false);
   const channelRef = useRef<ReturnType<NonNullable<ReturnType<typeof getSupabaseClient>>['channel']> | null>(null);
   const groupId = group.id;
 
@@ -65,7 +54,7 @@ export function ClassChat({
 
       const { data: messageData, error: messageError } = await supabase
         .from('messages')
-        .select('id, group_id, user_id, body, created_at')
+        .select('id, group_id, user_id, body, attachment_id, reply_to_id, edited_at, created_at')
         .eq('group_id', groupId)
         .order('created_at', { ascending: true })
         .limit(200);
@@ -76,7 +65,7 @@ export function ClassChat({
         return;
       }
 
-      const rows = (messageData ?? []) as MessageRow[];
+      const rows = (messageData ?? []) as Array<Record<string, unknown>>;
       const userIds = Array.from(new Set(rows.map((row) => row.user_id)));
       const nameMap = new Map<string, string>();
 
@@ -91,16 +80,96 @@ export function ClassChat({
         }
       }
 
-      const next: ChatMessage[] = rows.map((row) => ({
-        id: row.id,
-        groupId: row.group_id,
-        userId: row.user_id,
-        authorName:
-          nameMap.get(row.user_id) ?? (row.user_id === currentUserId ? currentName : 'Student'),
-        body: row.body,
-        createdAt: row.created_at,
-        isMe: row.user_id === currentUserId,
-      }));
+      const attachmentIds = rows.filter((row) => row.attachment_id).map((row) => row.attachment_id);
+      const attachmentMap = new Map<string, { url: string; fileName: string; mimeType: string; fileSize: number }>();
+      if (attachmentIds.length > 0) {
+        const { data: attachData } = await supabase
+          .from('message_attachments')
+          .select('id, storage_path, file_name, mime_type, file_size')
+          .in('id', attachmentIds);
+        for (const row of (attachData ?? []) as AttachmentRow[]) {
+          const { data: signed } = await supabase.storage
+            .from('chat-attachments')
+            .createSignedUrl(row.storage_path, 60 * 60 * 24 * 7);
+          attachmentMap.set(row.id, {
+            url: signed?.signedUrl ?? '',
+            fileName: row.file_name,
+            mimeType: row.mime_type,
+            fileSize: row.file_size,
+          });
+        }
+      }
+
+      const messageIds = rows.map((row) => row.id);
+      const reactionMap = new Map<string, Array<{ userId: string; emoji: string; createdAt: string }>>();
+      if (messageIds.length > 0) {
+        const { data: reactionData } = await supabase
+          .from('class_message_reactions')
+          .select('message_id, user_id, emoji, created_at')
+          .in('message_id', messageIds);
+        for (const row of (reactionData ?? []) as Array<Record<string, unknown>>) {
+          const mid = String(row.message_id);
+          const list = reactionMap.get(mid) ?? [];
+          list.push({ userId: String(row.user_id), emoji: String(row.emoji), createdAt: String(row.created_at) });
+          reactionMap.set(mid, list);
+        }
+      }
+
+      const myReactionMap = new Map<string, string>();
+      for (const [mid, list] of reactionMap.entries()) {
+        const mine = list.find((r) => r.userId === currentUserId);
+        if (mine) myReactionMap.set(mid, mine.emoji);
+      }
+
+      const replyToIds = rows.filter((row) => row.reply_to_id).map((row) => row.reply_to_id);
+      const replyMap = new Map<string, { body: string; authorName: string }>();
+      if (replyToIds.length > 0) {
+        const { data: replyData } = await supabase
+          .from('messages')
+          .select('id, body, user_id')
+          .in('id', replyToIds);
+        const replyUserIds = Array.from(new Set((replyData ?? []).map((row) => row.user_id)));
+        const replyNameMap = new Map<string, string>();
+        if (replyUserIds.length > 0) {
+          const { data: replyProfiles } = await supabase
+            .from('profiles')
+            .select('id, display_name')
+            .in('id', replyUserIds);
+          for (const profile of (replyProfiles ?? []) as ProfileRow[]) {
+            const name = profile.display_name?.trim();
+            if (name) replyNameMap.set(profile.id, name);
+          }
+        }
+        for (const row of (replyData ?? []) as Array<Record<string, unknown>>) {
+          replyMap.set(String(row.id), {
+            body: String(row.body),
+            authorName: replyNameMap.get(String(row.user_id)) ?? 'Student',
+          });
+        }
+      }
+
+      const next: ChatMessage[] = rows.map((row) => {
+        const mid = String(row.id);
+        const attId = row.attachment_id as string | null;
+        const replyToId = row.reply_to_id as string | null;
+        return {
+          id: mid,
+          groupId: String(row.group_id),
+          userId: String(row.user_id),
+          authorName: nameMap.get(String(row.user_id)) ?? (String(row.user_id) === currentUserId ? currentName : 'Student'),
+          body: String(row.body ?? ''),
+          createdAt: String(row.created_at),
+          isMe: String(row.user_id) === currentUserId,
+          attachmentId: attId ?? null,
+          attachment: attId ? attachmentMap.get(attId) ?? null : null,
+          replyToId: replyToId ?? null,
+          replyToBody: replyToId ? replyMap.get(replyToId)?.body : null,
+          replyToAuthor: replyToId ? replyMap.get(replyToId)?.authorName : null,
+          editedAt: row.edited_at ? String(row.edited_at) : null,
+          reactions: reactionMap.get(mid) ?? [],
+          myReaction: myReactionMap.get(mid) ?? null,
+        };
+      });
 
       setMessages(next);
       setError(null);
@@ -109,6 +178,11 @@ export function ClassChat({
     [currentName, currentUserId, groupId],
   );
 
+  const loadPinned = useCallback(async () => {
+    const pinnedList = await getPinnedClassMessages(groupId);
+    setPinned(pinnedList);
+  }, [groupId]);
+
   useEffect(() => {
     const supabase = getSupabaseClient();
     if (!supabase) return;
@@ -116,6 +190,7 @@ export function ClassChat({
     let mounted = true;
     const init = async () => {
       await loadMessages(false);
+      await loadPinned();
 
       channelRef.current = supabase
         .channel(`class-chat:${groupId}`)
@@ -124,24 +199,75 @@ export function ClassChat({
           schema: 'public',
           table: 'messages',
           filter: `group_id=eq.${groupId}`,
+        }, async (payload) => {
+          if (!mounted) return;
+          const row = (payload as unknown as { new: Record<string, unknown> }).new;
+          if (!row) return;
+          const mid = String(row.id);
+          const exists = messages.some((m) => m.id === mid);
+          if (exists) return;
+
+          const userId = String(row.user_id);
+          setMessages((prev) => [...prev, {
+            id: mid,
+            groupId: String(row.group_id),
+            userId,
+            authorName: userId === currentUserId ? currentName : 'Student',
+            body: String(row.body ?? ''),
+            createdAt: String(row.created_at),
+            isMe: userId === currentUserId,
+            attachmentId: row.attachment_id ? String(row.attachment_id) : null,
+            attachment: null,
+            replyToId: row.reply_to_id ? String(row.reply_to_id) : null,
+            replyToBody: null,
+            replyToAuthor: null,
+            editedAt: row.edited_at ? String(row.edited_at) : null,
+            reactions: [],
+            myReaction: null,
+          }]);
+          void markClassMessagesRead([mid]);
+        })
+        .on('postgres_changes', {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'class_message_reactions',
         }, (payload) => {
           if (!mounted) return;
-          const row = (payload as unknown as { new: MessageRow }).new;
+          const row = (payload as unknown as { new: Record<string, unknown> }).new;
           if (!row) return;
-          setMessages((prev) => {
-            const exists = prev.some((m) => m.id === row.id);
-            if (exists) return prev;
-            const authorName = row.user_id === currentUserId ? currentName : 'Student';
-            return [...prev, {
-              id: row.id,
-              groupId: row.group_id,
-              userId: row.user_id,
-              authorName,
-              body: row.body,
-              createdAt: row.created_at,
-              isMe: row.user_id === currentUserId,
-            } as ChatMessage];
-          });
+          const mid = String(row.message_id);
+          const emoji = String(row.emoji);
+          const userId = String(row.user_id);
+          setMessages((prev) => prev.map((m) => {
+            if (m.id !== mid) return m;
+            const existing = m.reactions ?? [];
+            const already = existing.some((r) => r.emoji === emoji && r.userId === userId);
+            if (already) return m;
+            return {
+              ...m,
+              reactions: [...existing, { userId, emoji, createdAt: String(row.created_at) }],
+              myReaction: userId === currentUserId ? emoji : m.myReaction,
+            };
+          }));
+        })
+        .on('postgres_changes', {
+          event: 'DELETE',
+          schema: 'public',
+          table: 'class_message_reactions',
+        }, (payload) => {
+          if (!mounted) return;
+          const row = (payload as unknown as { old: Record<string, unknown> }).old;
+          if (!row) return;
+          const mid = String(row.message_id);
+          const emoji = String(row.emoji);
+          const userId = String(row.user_id);
+          setMessages((prev) => prev.map((m) => {
+            if (m.id !== mid) return m;
+            const reactions = (m.reactions ?? []).filter((r) => !(r.emoji === emoji && r.userId === userId));
+            let myReaction = m.myReaction;
+            if (userId === currentUserId && myReaction === emoji) myReaction = null;
+            return { ...m, reactions, myReaction };
+          }));
         })
         .subscribe();
 
@@ -162,63 +288,34 @@ export function ClassChat({
         channelRef.current = null;
       }
     };
-  }, [loadMessages, currentUserId, currentName, groupId]);
+  }, [loadMessages, loadPinned, currentUserId, currentName, groupId, messages]);
 
   useEffect(() => {
     const list = listRef.current;
     if (list) list.scrollTop = list.scrollHeight;
   }, [messages]);
 
-  const handleSend = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (sendingRef.current) return;
-    if (isBanned) {
-      setError('Your account is banned. You cannot post messages in class chat.');
-      return;
-    }
-    const body = draft.trim();
-    if (!body) {
-      setError('Type a message before you send it.');
-      return;
-    }
-    if (body.length > MAX_LENGTH) {
-      setError(`Keep messages under ${MAX_LENGTH} characters.`);
-      return;
-    }
-    const supabase = getSupabaseClient();
-    if (!supabase) return;
-
-    sendingRef.current = true;
-    setSending(true);
-    setError(null);
-    try {
-      const { error: insertError } = await supabase.from('messages').insert({
-        group_id: groupId,
-        user_id: currentUserId,
-        body,
-      });
-      if (insertError) {
-        setError(uiErrorMessage(insertError));
-        return;
-      }
-      setDraft('');
-    } catch (caught) {
-      setError(uiErrorMessage(caught));
-    } finally {
-      sendingRef.current = false;
-      setSending(false);
-    }
+  const handleReport = (messageId: string) => {
+    void reportMessage(messageId, 'class', 'Inappropriate content').then(() => {
+      setError('Message reported.');
+    }).catch((caught) => setError(uiErrorMessage(caught)));
   };
 
   return (
     <section className="chat-room" aria-label={`Class chat for ${group.name}`}>
       <div className="chat-head">
-        <span className="class-icon class-icon-teal">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <MessageCircle size={20} aria-hidden="true" />
-        </span>
+        </div>
         <div>
           <h4>Class chat</h4>
           <p>Ask a question or share a tip with your group.</p>
+        </div>
+        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}>
+          <span className="chip chip-soft" title="Pinned messages">
+            <Pin size={14} aria-hidden="true" />
+            {pinned.length}
+          </span>
         </div>
       </div>
 
@@ -250,43 +347,39 @@ export function ClassChat({
         ) : messages.length === 0 ? (
           <p className="chat-empty">No messages yet. Say hello or ask the first question.</p>
         ) : (
-          messages.map((message) => (
-            <div
-              key={message.id}
-              className={message.isMe ? 'chat-message is-me' : 'chat-message'}
-            >
-              <div className="chat-meta">
-                <span className="chat-author">
-                  {message.isMe ? `${message.authorName} (you)` : message.authorName}
-                </span>
-                <span className="chat-time">{formatMessageTime(message.createdAt)}</span>
+          <>
+            {pinned.length > 0 && (
+              <div className="class-pinned-section">
+                <span className="class-pinned-label">Pinned</span>
+                <div className="class-pinned-list">
+                  {pinned.map((pin) => {
+                    const msg = messages.find((m) => m.id === pin.messageId);
+                    return msg ? (
+                      <div key={pin.id} className="class-pinned-item">
+                        <span className="class-pinned-author">{msg.authorName}</span>
+                        <span className="class-pinned-body">{msg.body}</span>
+                      </div>
+                    ) : null;
+                  })}
+                </div>
               </div>
-              <p className="chat-body">{message.body}</p>
-            </div>
-          ))
+            )}
+            {messages.map((message) => (
+              <ClassMessageItem
+                key={message.id}
+                message={message}
+                currentUserId={currentUserId}
+                onReport={(messageId) => handleReport(messageId)}
+              />
+            ))}
+          </>
         )}
       </div>
 
-      <form className="chat-form" onSubmit={handleSend}>
-        <label className="sr-only" htmlFor={`chat-input-${groupId}`}>
-          Message for {group.name}
-        </label>
-        <input
-          id={`chat-input-${groupId}`}
-          className="input"
-          type="text"
-          maxLength={MAX_LENGTH}
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          placeholder={isBanned ? 'Banned accounts cannot send messages' : 'Write a message…'}
-          autoComplete="off"
-          disabled={isBanned}
-        />
-        <button type="submit" className="btn btn-primary" disabled={sending || isBanned}>
-          <Send size={16} aria-hidden="true" />
-          {sending ? 'Sending…' : 'Send'}
-        </button>
-      </form>
+      <ClassComposer
+        groupId={groupId}
+        isBanned={isBanned}
+      />
     </section>
   );
 }
