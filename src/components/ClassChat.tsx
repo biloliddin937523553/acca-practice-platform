@@ -19,6 +19,18 @@ interface ProfileRow {
   display_name: string | null;
 }
 
+interface MessageRow {
+  id: string;
+  group_id: string;
+  user_id: string;
+  body: string | null;
+  attachment_id: string | null;
+  reply_to_id: string | null;
+  edited_at: string | null;
+  created_at: string;
+}
+}
+
 interface AttachmentRow {
   id: string;
   storage_path: string;
@@ -65,12 +77,12 @@ export function ClassChat({
         return;
       }
 
-<<<<<<< HEAD
+
       const rows = (messageData ?? []) as Array<Record<string, unknown>>;
-=======
+
       // The query returns the newest 200 messages first; flip them into reading order.
       const rows = [...((messageData ?? []) as MessageRow[])].reverse();
->>>>>>> ed971fbb6628bcf25562d4dc83a8df2c180c7f72
+
       const userIds = Array.from(new Set(rows.map((row) => row.user_id)));
       const nameMap = new Map<string, string>();
 
@@ -388,5 +400,6 @@ export function ClassChat({
     </section>
   );
 }
+
 
 
