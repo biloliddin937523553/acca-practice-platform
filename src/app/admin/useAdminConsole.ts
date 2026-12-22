@@ -735,7 +735,7 @@ const [statsLoading, setStatsLoading] = useState(false);
     if (!supabase) return;
     const { error } = await supabase.rpc('admin_set_role', { p_user_id: target.id, p_role: role });
     if (error) throw error;
-    setNotice(`${name} is now a ${role}.`);
+    setNotice(`${name} is now ${role === 'admin' ? 'an admin' : 'a user'}.`);
     await runAdminAction('change-role', () => loadCore(), {
       action: 'role_change',
       targetType: 'account',

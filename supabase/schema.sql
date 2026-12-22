@@ -570,7 +570,7 @@ begin
     left join lateral (
       select
         count(*)::integer as attempt_count,
-        round(100.0 * coalesce(sum(a.score), 0) / nullif(sum(a.total), 0)) as avg_score_pct,
+        round(100.0 * coalesce(sum(a.score), 0) / nullif(sum(a.total), 0))::integer as avg_score_pct,
         max(a.completed_at) as last_attempt_at
       from public.attempts a
       where a.user_id = p.id
@@ -589,7 +589,7 @@ create or replace function public.admin_log_action(
 )
 returns void
 language plpgsql
-stable
+volatile
 security definer
 set search_path = ''
 as $$

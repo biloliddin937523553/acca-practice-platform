@@ -803,13 +803,26 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
       if (!clean) throw new Error('Please enter a name.');
       const supabase = getSupabaseClient();
       if (dataSource === 'cloud' && user && supabase) {
-        const { error } = await supabase
+        // Users can update only display_name, so do not upsert (it also updates id).
+        const { data, error } = await supabase
           .from('profiles')
-          .upsert({ id: user.id, display_name: clean }, { onConflict: 'id' });
+          .update({ display_name: clean })
+          .eq('id', user.id)
+          .select('id');
         if (error) {
           const message = friendlyError(error);
           setSyncError(message);
           throw new Error(message);
+        }
+        if (!data || data.length === 0) {
+          const { error: insertError } = await supabase
+            .from('profiles')
+            .insert({ id: user.id, display_name: clean });
+          if (insertError) {
+            const message = friendlyError(insertError);
+            setSyncError(message);
+            throw new Error(message);
+          }
         }
       } else if (typeof window !== 'undefined') {
         window.localStorage.setItem(LOCAL_NAME_KEY, clean);

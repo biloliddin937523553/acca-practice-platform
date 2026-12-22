@@ -56,7 +56,7 @@ export function ClassChat({
         .from('messages')
         .select('id, group_id, user_id, body, attachment_id, reply_to_id, edited_at, created_at')
         .eq('group_id', groupId)
-        .order('created_at', { ascending: true })
+        .order('created_at', { ascending: false })
         .limit(200);
 
       if (messageError) {
@@ -65,7 +65,12 @@ export function ClassChat({
         return;
       }
 
+<<<<<<< HEAD
       const rows = (messageData ?? []) as Array<Record<string, unknown>>;
+=======
+      // The query returns the newest 200 messages first; flip them into reading order.
+      const rows = [...((messageData ?? []) as MessageRow[])].reverse();
+>>>>>>> ed971fbb6628bcf25562d4dc83a8df2c180c7f72
       const userIds = Array.from(new Set(rows.map((row) => row.user_id)));
       const nameMap = new Map<string, string>();
 

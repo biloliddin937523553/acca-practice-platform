@@ -25,7 +25,8 @@ import {
   percent,
   scoreTone,
 } from '@/lib/attempts';
-import { getDefaultPaper, paperStats } from '@/lib/questions';
+import { getDefaultPaper, getPaperById, paperStats } from '@/lib/questions';
+import { getStudyChapters } from '@/data/study';
 
 export default function DashboardPage() {
   const {
@@ -55,6 +56,14 @@ export default function DashboardPage() {
   const recentAttempts = paperAttempts.slice(0, 5);
   const firstName = displayName.split(/\s+/)[0] || 'there';
   const reviewCount = reviewQueue.length;
+
+  const frQuestions = getPaperById('FR')?.questions.length ?? 0;
+  const txPaper = getPaperById('TX-UK');
+  const txOtQuestions = txPaper?.questions.length ?? 0;
+  const txWrittenQuestions = txPaper?.writtenQuestions?.length ?? 0;
+  const txQuestions = txOtQuestions + txWrittenQuestions;
+  const frChapters = getStudyChapters('fr').length;
+  const txChapters = getStudyChapters('tx').length;
 
   return (
     <div className="dashboard">
@@ -92,7 +101,10 @@ export default function DashboardPage() {
           </span>
           <span className="paper-quick-main">
             <strong>Study Hub</strong>
-            <small>FR and TX revision notes · flashcards · chapter quizzes · private notes</small>
+            <small>
+              {frChapters + txChapters} study text chapters ({frChapters} FR + {txChapters} TX) ·
+              flashcards · chapter quizzes · private notes
+            </small>
           </span>
           <ArrowRight size={17} aria-hidden="true" />
         </Link>
@@ -102,7 +114,10 @@ export default function DashboardPage() {
           </span>
           <span className="paper-quick-main">
             <strong>Practice questions</strong>
-            <small>91 FR questions · instant feedback · review list</small>
+            <small>
+              {frQuestions + txQuestions} questions ({frQuestions} FR · {txOtQuestions} TX-UK
+              objective-test + {txWrittenQuestions} written) · instant feedback · review list
+            </small>
           </span>
           <ArrowRight size={17} aria-hidden="true" />
         </Link>
@@ -231,7 +246,10 @@ export default function DashboardPage() {
           <span className="paper-quick-code">TX-UK</span>
           <span className="paper-quick-main">
             <strong>Taxation – United Kingdom practice</strong>
-            <small>6 syllabus areas · 107 questions · Tax year 2026/27</small>
+            <small>
+              6 syllabus areas · {txQuestions} questions ({txOtQuestions} objective-test +{' '}
+              {txWrittenQuestions} written) · Tax year 2026/27
+            </small>
           </span>
           <ArrowRight size={17} aria-hidden="true" />
         </Link>
