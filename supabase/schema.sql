@@ -1859,8 +1859,168 @@ alter table public.message_attachments enable row level security;
 alter table public.message_read_receipts enable row level security;
 
 -- ---------------------------------------------------------------------------
--- Messaging Phase 1: Realtime publication, conversation list RPC, read receipt
--- policies, and storage policies restricted to chat members.
+-- Row Level Security for messaging tables
+-- ---------------------------------------------------------------------------
+
+do $$
+declare
+  r record;
+begin
+  for r in
+    select schemaname, tablename, policyname
+    from pg_policies
+    where schemaname = 'public'
+      and tablename in (
+        'conversations',
+        'conversation_participants',
+        'direct_messages',
+        'message_attachments',
+        'message_read_receipts'
+      )
+  loop
+    execute format('drop policy if exists %I on %I.%I', r.policyname, r.schemaname, r.tablename);
+  end loop;
+end
+$$;
+
+revoke all on table public.conversations from anon, authenticated;
+revoke all on table public.conversation_participants from anon, authenticated;
+revoke all on table public.direct_messages from anon, authenticated;
+revoke all on table public.message_attachments from anon, authenticated;
+revoke all on table public.message_read_receipts from anon, authenticated;
+
+grant select on table public.conversations to authenticated;
+grant insert on table public.conversations to authenticated;
+grant update (updated_at) on table public.conversations to authenticated;
+
+grant select on table public.conversation_participants to authenticated;
+grant insert on table public.conversation_participants to authenticated;
+
+grant select on table public.direct_messages to authenticated;
+grant insert on table public.direct_messages to authenticated;
+grant update (body, attachment_id, edited_at) on table public.direct_messages to authenticated;
+
+grant select on table public.message_attachments to authenticated;
+grant insert on table public.message_attachments to authenticated;
+
+grant select on table public.message_read_receipts to authenticated;
+grant insert on table public.message_read_receipts to authenticated;
+
+-- Conversations: participants can read and update their conversations.
+drop policy if exists "conversations_select_participants" on public.conversations;
+create policy "conversations_select_participants"
+  on public.conversations for select
+  to authenticated
+  using (exists (
+    select 1 from public.conversation_participants p
+    where p.conversation_id = conversations.id and p.user_id = (select auth.uid())
+  ));
+
+drop policy if exists "conversations_insert_participants" on public.conversations;
+create policy "conversations_insert_participants"
+  on public.conversations for insert
+  to authenticated
+  with check (true);
+
+-- Conversation participants: users see their own participant row.
+-- Cross-conversation partner lookup goes through the security-definer
+-- function get_conversation_partner() to avoid RLS recursion.
+drop policy if exists "conversation_participants_select_participants" on public.conversation_participants;
+create policy "conversation_participants_select_own"
+  on public.conversation_participants for select
+  to authenticated
+  using (user_id = (select auth.uid()));
+
+drop policy if exists "conversation_participants_insert_participants" on public.conversation_participants;
+create policy "conversation_participants_insert_participants"
+  on public.conversation_participants for insert
+  to authenticated
+  with check (user_id = (select auth.uid()) or user_id = auth.uid());
+
+-- Direct messages: participants can read, only sender can insert/update their own.
+drop policy if exists "direct_messages_select_participants" on public.direct_messages;
+create policy "direct_messages_select_participants"
+  on public.direct_messages for select
+  to authenticated
+  using (exists (
+    select 1 from public.conversation_participants p
+    where p.conversation_id = direct_messages.conversation_id
+      and p.user_id = (select auth.uid())
+  ));
+
+drop policy if exists "direct_messages_insert_sender" on public.direct_messages;
+create policy "direct_messages_insert_sender"
+  on public.direct_messages for insert
+  to authenticated
+  with check (sender_id = (select auth.uid()));
+
+drop policy if exists "direct_messages_update_sender" on public.direct_messages;
+create policy "direct_messages_update_sender"
+  on public.direct_messages for update
+  to authenticated
+  using (sender_id = (select auth.uid()))
+  with check (sender_id = (select auth.uid()));
+
+-- Message attachments: participants can read, only sender can insert.
+drop policy if exists "message_attachments_select_participants" on public.message_attachments;
+create policy "message_attachments_select_participants"
+  on public.message_attachments for select
+  to authenticated
+  using (exists (
+    select 1 from public.conversation_participants p
+    where p.conversation_id = message_attachments.conversation_id
+      and p.user_id = (select auth.uid())
+  ));
+
+drop policy if exists "message_attachments_insert_sender" on public.message_attachments;
+create policy "message_attachments_insert_sender"
+  on public.message_attachments for insert
+  to authenticated
+  with check (sender_id = (select auth.uid()));
+
+-- Read receipts: conversation participants select (senders get read ticks);
+-- insert limited to the user's own receipts.
+drop policy if exists "message_read_receipts_select_own" on public.message_read_receipts;
+drop policy if exists "message_read_receipts_select_conversation" on public.message_read_receipts;
+create policy "message_read_receipts_select_conversation"
+  on public.message_read_receipts for select
+  to authenticated
+  using (
+    exists (
+      select 1 from public.direct_messages m
+      join public.conversation_participants p on p.conversation_id = m.conversation_id
+      where m.id = message_read_receipts.message_id
+        and p.user_id = (select auth.uid())
+    )
+  );
+drop policy if exists "message_read_receipts_insert_own" on public.message_read_receipts;
+create policy "message_read_receipts_insert_own"
+  on public.message_read_receipts for insert
+  to authenticated
+  with check (user_id = (select auth.uid()));
+
+-- Profiles: users can read the profiles of people they share a direct conversation
+-- with, so conversation lists can show partner names and avatars. This is narrower
+-- than exposing the whole profiles table and complements get_user_directory() for
+-- the global directory.
+drop policy if exists "profiles_select_conversation_partners" on public.profiles;
+create policy "profiles_select_conversation_partners"
+  on public.profiles for select
+  to authenticated
+  using (
+    exists (
+      select 1
+      from public.conversation_participants me
+      join public.conversation_participants other
+        on other.conversation_id = me.conversation_id
+      where me.user_id = (select auth.uid())
+        and other.user_id = profiles.id
+    )
+  );
+
+-- ---------------------------------------------------------------------------
+-- Messaging Phase 1: Realtime publication, conversation list RPC, storage
+-- policies restricted to chat members.
 -- Safe to run more than once. Does not delete data.
 
 -- Realtime publication (idempotent)

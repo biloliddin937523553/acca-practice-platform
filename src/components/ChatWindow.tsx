@@ -34,6 +34,7 @@ import {
   editMessage,
   getMessages,
   getReadStatus,
+  markMessagesRead,
   resolveAttachmentUrls,
   sendMessageWithAttachment,
   sendTextMessage,
@@ -661,6 +662,7 @@ export function ChatWindow({
         } catch { /* non-fatal */ }
       }
       upsertMessage(base);
+      void markMessagesRead(conversationId);
       void fetchReadStatus();
     };
 
@@ -778,6 +780,18 @@ export function ChatWindow({
       }
     };
   }, [ready, supabaseEnabled, user, conversationId, loadMessages, upsertMessage, fetchReadStatus]);
+
+  // Mark messages read when the tab becomes visible again.
+  useEffect(() => {
+    if (!ready || !supabaseEnabled || !user) return;
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void markMessagesRead(conversationId);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange);
+  }, [ready, supabaseEnabled, user, conversationId]);
 
   useEffect(() => {
     if (atBottomRef.current && messages.length > 0) requestScrollToBottom();

@@ -67,6 +67,12 @@ export async function getMessages(
   return { messages: enrichMessages(base, attachmentMap), hasMore };
 }
 
+/** Marks all messages in a conversation as read by the current user. */
+export async function markMessagesRead(conversationId: string): Promise<void> {
+  const client = requireSupabase();
+  await client.rpc('mark_messages_read', { p_conversation_id: conversationId });
+}
+
 /** Sends a text message in a conversation (optionally replying to another message). Returns the new message id. */
 export async function sendTextMessage(
   conversationId: string,

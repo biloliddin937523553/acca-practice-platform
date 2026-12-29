@@ -22,11 +22,16 @@ export function ConversationsList({
   const { ready, supabaseEnabled, user, syncError } = useProgress();
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const channelRef = useRef<ReturnType<NonNullable<ReturnType<typeof getSupabaseClient>>['channel']> | null>(null);
 
-  const loadConversations = useCallback(async () => {
-    setLoading(true);
+  const loadConversations = useCallback(async (isRefresh = false) => {
+    if (isRefresh) {
+      setRefreshing(true);
+    } else {
+      setLoading(true);
+    }
     setError(null);
     try {
       const list = await getConversations();
@@ -34,27 +39,40 @@ export function ConversationsList({
     } catch (caught) {
       setError(uiErrorMessage(caught));
     } finally {
-      setLoading(false);
+      if (isRefresh) {
+        setRefreshing(false);
+      } else {
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     if (!ready || !supabaseEnabled || !user) return;
-    void Promise.resolve().then(() => loadConversations());
+    void Promise.resolve().then(() => loadConversations(false));
 
     const supabase = getSupabaseClient();
     if (!supabase) return;
 
+    // New conversations or existing conversation metadata changes.
     channelRef.current = supabase
       .channel('conversation-list')
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'conversations' }, () => {
-        void loadConversations();
+        void loadConversations(true);
       })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'conversations' }, () => {
-        void loadConversations();
+        void loadConversations(true);
       })
       .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'conversations' }, () => {
-        void loadConversations();
+        void loadConversations(true);
+      })
+      // New messages update last message + unread count in the chat list.
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'direct_messages' }, () => {
+        void loadConversations(true);
+      })
+      // Read receipts update unread badges.
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'message_read_receipts' }, () => {
+        void loadConversations(true);
       })
       .subscribe();
 
@@ -98,7 +116,7 @@ export function ConversationsList({
     );
   }
 
-  if (loading) {
+  if (loading && !refreshing) {
     return <p className="conversations-loading">Loading conversations…</p>;
   }
 
