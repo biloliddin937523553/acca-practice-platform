@@ -14,21 +14,19 @@ export default function MessagesLayout({
   const { user } = useProgress();
   const currentUserId = user?.id ?? '';
   const pathname = usePathname();
-  const inConversation = pathname.startsWith('/messages/') && pathname.split('/').length > 3;
+  const inConversation = pathname.startsWith('/messages/') && pathname.split('/').length >= 3;
 
   return (
     <div className="messages-layout">
-      {!inConversation ? (
-        <>
-          <aside className="messages-sidebar">
-            <UserDirectory
-              currentUserId={currentUserId}
-              onStartChat={() => {}}
-            />
-            <ConversationsList currentUserId={currentUserId} />
-          </aside>
-        </>
-      ) : null}
+      <aside
+        className={`messages-sidebar${inConversation ? ' sidebar-hidden' : ''}`}
+      >
+        <UserDirectory
+          currentUserId={currentUserId}
+          onStartChat={() => {}}
+        />
+        <ConversationsList currentUserId={currentUserId} />
+      </aside>
       <section className="messages-main">
         {inConversation && (
           <button

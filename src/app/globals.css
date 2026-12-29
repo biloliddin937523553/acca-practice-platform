@@ -5219,6 +5219,13 @@ code {
   display: block;
 }
 
+.directory-item-last-seen {
+  font-size: 0.72rem;
+  color: var(--muted);
+  display: block;
+  margin-top: 2px;
+}
+
 .messages-main {
   height: 100%;
   display: flex;
@@ -5276,6 +5283,9 @@ code {
   }
   .messages-sidebar.open {
     transform: translateX(0);
+  }
+  .messages-sidebar.sidebar-hidden {
+    display: none;
   }
 }
 

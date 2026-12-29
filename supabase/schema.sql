@@ -1594,21 +1594,43 @@ $$;
 -- Security definer so the directory is not limited by the profiles RLS policy
 -- (which only exposes self + classmates). Returns only the fields the directory
 -- needs; password/hash data is never selected. Banned accounts are excluded.
-create or replace function public.get_user_directory()
+-- last_seen_at and shares_chat are only populated for users who share a chat
+-- with the caller, so online/last-seen status is not leaked to non-chatmates.
+drop function if exists public.get_user_directory();
+
+create function public.get_user_directory()
 returns table (
   id uuid,
   display_name text,
   email text,
   avatar_url text,
   role text,
-  banned boolean
+  banned boolean,
+  last_seen_at timestamptz,
+  shares_chat boolean
 )
 language sql
 stable
 security definer
 set search_path = ''
 as $$
-  select p.id, p.display_name, p.email, p.avatar_url, p.role, p.banned
+  select
+    p.id,
+    p.display_name,
+    p.email,
+    p.avatar_url,
+    p.role,
+    p.banned,
+    case when exists (
+      select 1 from public.conversation_participants me
+      join public.conversation_participants other on other.conversation_id = me.conversation_id
+      where me.user_id = (select auth.uid()) and other.user_id = p.id
+    ) then p.last_seen_at else null end as last_seen_at,
+    exists (
+      select 1 from public.conversation_participants me
+      join public.conversation_participants other on other.conversation_id = me.conversation_id
+      where me.user_id = (select auth.uid()) and other.user_id = p.id
+    ) as shares_chat
   from public.profiles p
   order by p.display_name asc;
 $$;
@@ -2052,75 +2074,6 @@ begin
   end if;
 end $$;
 
--- Single-query conversation list RPC (last message + unread count per conversation)
-create or replace function public.get_conversation_list()
-returns table (
-  id uuid, type text, updated_at timestamptz,
-  last_message_id uuid, last_message_body text, last_message_sender_id uuid, last_message_created_at timestamptz,
-  unread_count integer,
-  partner_id uuid, partner_name text, partner_avatar_url text,
-  group_name text, group_description text, group_avatar_url text, member_count integer, group_participants jsonb
-)
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare v_me uuid := auth.uid();
-begin
-  return query
-  with participant_convs as (
-    select c.id, c.type, c.updated_at
-    from public.conversations c
-    join public.conversation_participants p on p.conversation_id = c.id and p.user_id = v_me
-  ),
-  last_msg as (
-    select distinct on (dm.conversation_id) dm.conversation_id, dm.id, dm.body, dm.sender_id, dm.created_at
-    from public.direct_messages dm
-    join participant_convs pc on pc.id = dm.conversation_id
-    order by dm.conversation_id, dm.created_at desc
-  ),
-  unread as (
-    select dm.conversation_id, count(*)::integer as cnt
-    from public.direct_messages dm
-    join participant_convs pc on pc.id = dm.conversation_id
-    left join public.message_read_receipts r on r.message_id = dm.id and r.user_id = v_me
-    where dm.sender_id <> v_me and r.message_id is null
-    group by dm.conversation_id
-  ),
-  partners as (
-    select cp.conversation_id, cp.user_id as partner_id, pr.display_name as partner_name, pr.avatar_url as partner_avatar_url
-    from public.conversation_participants cp
-    join public.profiles pr on pr.id = cp.user_id
-    where cp.user_id <> v_me
-  ),
-  group_info as (
-    select g.conversation_id, g.name as group_name, g.description as group_description, g.avatar_url as group_avatar_url,
-           (select count(*) from public.conversation_participants p2 where p2.conversation_id = g.conversation_id)::integer as member_count,
-           coalesce((
-             select jsonb_agg(jsonb_build_object('userId', p2.user_id, 'displayName', pr.display_name, 'avatarUrl', pr.avatar_url, 'role', p2.role))
-             from public.conversation_participants p2
-             join public.profiles pr on pr.id = p2.user_id
-             where p2.conversation_id = g.conversation_id
-           ), '[]'::jsonb) as group_participants
-    from public.group_conversation_meta g
-  )
-  select pc.id, pc.type, pc.updated_at,
-         lm.id as last_message_id, lm.body as last_message_body, lm.sender_id as last_message_sender_id, lm.created_at as last_message_created_at,
-         coalesce(u.cnt, 0)::integer as unread_count,
-         pt.partner_id, pt.partner_name, pt.partner_avatar_url,
-         gi.group_name, gi.group_description, gi.group_avatar_url, gi.member_count, gi.group_participants
-  from participant_convs pc
-  left join last_msg lm on lm.conversation_id = pc.id
-  left join unread u on u.conversation_id = pc.id
-  left join partners pt on pt.conversation_id = pc.id and pc.type = 'direct'
-  left join group_info gi on gi.conversation_id = pc.id and pc.type = 'group'
-  order by pc.updated_at desc;
-end;
-$$;
-
-revoke execute on function public.get_conversation_list() from public, anon;
-grant execute on function public.get_conversation_list() to authenticated;
-
 -- Read receipts: conversation participants select (senders get read ticks);
 -- insert limited to the user's own receipts.
 drop policy if exists "message_read_receipts_select_own" on public.message_read_receipts;
@@ -2157,6 +2110,13 @@ create policy "chat_attachments_select_participants"
         select 1 from public.conversation_participants p
         where p.user_id = (select auth.uid())
           and p.conversation_id::text = split_part(name, '/', 2)
+      )
+      or exists (
+        select 1 from public.message_attachments ma
+        join public.direct_messages dm on dm.attachment_id = ma.id
+        join public.conversation_participants p on p.conversation_id = dm.conversation_id
+        where ma.storage_path = storage.objects.name
+          and p.user_id = (select auth.uid())
       )
       or exists (
         select 1 from public.class_members cm
@@ -3241,7 +3201,7 @@ grant execute on function public.admin_edit_message(uuid, text) to authenticated
 grant execute on function public.admin_get_notes(uuid) to authenticated;
 grant execute on function public.admin_add_note(uuid, text) to authenticated;
 grant execute on function public.admin_edit_note(uuid, text) to authenticated;
-grant execute on function public.admin_delete_note(uuid, text) to authenticated;
+grant execute on function public.admin_delete_note(uuid) to authenticated;
 grant execute on function public.admin_list_direct_messages(text, int, int) to authenticated;
 grant execute on function public.admin_edit_direct_message(uuid, text) to authenticated;
 grant execute on function public.admin_delete_direct_message(uuid) to authenticated;
@@ -3296,8 +3256,6 @@ $$;
 
 revoke all on table public.pinned_direct_messages from anon, authenticated;
 grant select on table public.pinned_direct_messages to authenticated;
-grant insert on table public.pinned_direct_messages to authenticated;
-grant delete on table public.pinned_direct_messages to authenticated;
 
 drop policy if exists "pinned_direct_messages_select_participants" on public.pinned_direct_messages;
 create policy "pinned_direct_messages_select_participants"
@@ -3445,6 +3403,10 @@ begin
     raise exception 'You must be signed in.';
   end if;
 
+  if public.is_banned() then
+    raise exception 'Your account is banned. You cannot forward messages.';
+  end if;
+
   select dm.conversation_id, dm.body, dm.attachment_id
   into v_source_conversation_id, v_body, v_attachment_id
   from public.direct_messages dm
@@ -3459,6 +3421,16 @@ begin
     where conversation_id = v_source_conversation_id and user_id = v_me
   ) then
     raise exception 'You are not a participant in the source conversation.';
+  end if;
+
+  if exists (
+    select 1 from public.conversation_participants
+    where conversation_id = v_source_conversation_id
+      and user_id = v_me
+      and is_muted = true
+      and (muted_until is null or muted_until > now())
+  ) then
+    raise exception 'You are muted in this conversation and cannot forward messages.';
   end if;
 
   if not exists (
@@ -3501,7 +3473,7 @@ begin
 end;
 $$;
 
--- Get pinned message ids for a conversation.
+-- Get pinned message ids for a conversation (participants only).
 create or replace function public.get_pinned_message_ids(p_conversation_id uuid)
 returns table (message_id uuid)
 language sql
@@ -3511,14 +3483,21 @@ set search_path = ''
 as $$
   select message_id
   from public.pinned_direct_messages
-  where conversation_id = p_conversation_id;
+  where conversation_id = p_conversation_id
+    and exists (
+      select 1 from public.conversation_participants p
+      where p.conversation_id = p_conversation_id
+        and p.user_id = (select auth.uid())
+    );
 $$;
 
 -- ---------------------------------------------------------------------------
 -- Updated get_conversation_list with per-user mute status
 -- ---------------------------------------------------------------------------
 
-create or replace function public.get_conversation_list()
+drop function if exists public.get_conversation_list();
+
+create function public.get_conversation_list()
 returns table (
   id uuid, type text, updated_at timestamptz,
   last_message_id uuid, last_message_body text, last_message_sender_id uuid, last_message_created_at timestamptz,

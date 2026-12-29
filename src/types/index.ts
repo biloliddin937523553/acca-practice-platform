@@ -330,6 +330,7 @@ export interface ChatUser {
   isBanned: boolean | null;
   isOnline?: boolean;
   lastSeenAt?: string | null;
+  sharesChat?: boolean;
 }
 
 /** Extended profile with avatar URL. */

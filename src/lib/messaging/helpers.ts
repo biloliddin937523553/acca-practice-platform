@@ -40,6 +40,8 @@ export function mapDirectoryRows(
       avatarUrl: (p.avatar_url as string | null) ?? null,
       role: (p.role as string | null) ?? null,
       isBanned: p.banned === true,
+      lastSeenAt: (p.last_seen_at as string | null) ?? null,
+      sharesChat: p.shares_chat === true,
     }));
 }
 

@@ -33,7 +33,7 @@ const DirectoryItem = memo(
     return (
       <li key={u.id} className="directory-item">
         <div className="directory-item-main">
-          <span className={`avatar${u.isOnline ? ' online' : ''}`} aria-hidden="true">
+          <span className={`avatar${u.isOnline && u.sharesChat ? ' online' : ''}`} aria-hidden="true">
             {u.avatarUrl ? (
               <Image src={u.avatarUrl} alt="" width={32} height={32} unoptimized />
             ) : (
@@ -44,6 +44,11 @@ const DirectoryItem = memo(
             <span className="directory-item-name">{u.displayName}</span>
             {u.email ? (
               <span className="directory-item-email">{u.email}</span>
+            ) : null}
+            {u.sharesChat && u.lastSeenAt ? (
+              <span className="directory-item-last-seen">
+                Last seen {new Date(u.lastSeenAt).toLocaleDateString([], { month: 'short', day: 'numeric' })}
+              </span>
             ) : null}
           </div>
         </div>
