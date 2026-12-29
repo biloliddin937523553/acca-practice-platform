@@ -206,6 +206,13 @@ export interface ClassMemberSummary {
     mode: AttemptMode;
     completedAt: string;
   } | null;
+  /** Latest TX-UK result (the leaderboard shows FR and TX-UK side by side). */
+  latestTxAttempt?: {
+    score: number;
+    total: number;
+    mode: AttemptMode;
+    completedAt: string;
+  } | null;
 }
 
 export type UserRole = 'user' | 'admin';

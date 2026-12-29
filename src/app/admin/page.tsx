@@ -372,7 +372,7 @@ export default function AdminPage() {
     <div className="admin-page">
       {confirmDialog}
       <AdminBulkAction
-        accounts={accounts}
+        accounts={accounts.filter((account) => selectedAccountIds.has(account.id))}
         myUserId={user.id}
         open={bulkActionOpen}
         onClose={() => {
@@ -867,8 +867,8 @@ export default function AdminPage() {
               <div style={{ minWidth: 0 }}>
                 <h2>Banned users</h2>
                 <p>
-                  Banned accounts cannot post class messages or create or join class groups. They can
-                  still sign in and practise, but cannot save cloud progress.
+                  Banned accounts cannot use the app: they cannot practise questions, post class
+                  messages, or create or join class groups. Admins are not locked out.
                 </p>
               </div>
               <span className="chip chip-bad">{bannedCount} banned</span>

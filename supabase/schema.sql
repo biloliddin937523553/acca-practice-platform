@@ -517,6 +517,7 @@ begin
   set banned = v_banned,
       ban_reason = case when v_banned then coalesce(v_reason, 'Banned by admin') else null end,
       banned_at = case when v_banned then now() else null end,
+      ban_expires_at = case when v_banned then ban_expires_at else null end,
       updated_at = now()
   where id = p_user_id;
 end;
@@ -933,9 +934,13 @@ revoke all on table public.admin_audit_log from anon, authenticated;
 
 grant select on table public.admin_audit_log to authenticated;
 
--- Profiles: users can read their profile, insert it once and change only display_name.
--- Admins can read every profile. Role, banned and ban_reason are changed by SQL or the admin RPC only.
-grant select on table public.profiles to authenticated;
+-- Profiles: users can read profile name/avatar/role/ban columns, insert their row once and
+-- change only display_name. The email column is private: normal users have no column
+-- privilege on profiles.email, so classmates can never read another person's email.
+-- Admins read emails through security-definer RPCs such as admin_list_accounts.
+-- Role, banned and ban_reason are changed by SQL or the admin RPC only.
+revoke all on table public.profiles from anon, authenticated;
+grant select (id, display_name, avatar_url, role, banned, ban_reason, banned_at, ban_expires_at, created_at, updated_at) on table public.profiles to authenticated;
 grant insert (id, display_name) on table public.profiles to authenticated;
 grant update (display_name) on table public.profiles to authenticated;
 
@@ -1601,7 +1606,13 @@ stable
 security definer
 set search_path = ''
 as $$
-  select p.id, p.display_name, p.email, p.avatar_url, p.role, p.banned
+  select
+    p.id,
+    p.display_name,
+    case when public.is_admin() then p.email else null end as email,
+    p.avatar_url,
+    p.role,
+    p.banned
   from public.profiles p
   order by p.display_name asc;
 $$;

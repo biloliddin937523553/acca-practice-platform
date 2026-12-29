@@ -71,8 +71,15 @@ export async function POST(request: Request): Promise<Response> {
     return Response.json({ ok: false, error: 'Enter a valid email address.' }, { status: 400 });
   }
 
-  const targetProfile = await authClient.from('profiles').select('id').eq('email', email).maybeSingle();
-  const targetId = (targetProfile.data as { id?: string } | null)?.id ?? null;
+  // profiles.email is private, so look up the target through the admin-only RPC.
+  let targetId: string | null = null;
+  const accountsResult = await authClient.rpc('admin_list_accounts');
+  if (!accountsResult.error && Array.isArray(accountsResult.data)) {
+    const match = (accountsResult.data as Array<{ id?: string; email?: string | null }>).find(
+      (row) => (row.email ?? '').toLowerCase() === email.toLowerCase(),
+    );
+    targetId = match?.id ?? null;
+  }
 
   const appUrl = (process.env.NEXT_PUBLIC_APP_URL ?? new URL(request.url).origin).replace(/\/$/, '');
   const resetClient = client(url, key);

@@ -21,6 +21,7 @@ import {
   Timer,
   Users,
   X,
+  XCircle,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Brand } from '@/components/Brand';
@@ -117,7 +118,8 @@ function initials(name: string): string {
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname() ?? '/';
   const router = useRouter();
-  const { user, email, displayName, avatarUrl, dataSource, isAdmin, signOut } = useProgress();
+  const { user, email, displayName, avatarUrl, dataSource, isAdmin, isBanned, banReason, signOut } =
+    useProgress();
   const [moreOpen, setMoreOpen] = useState(false);
 
   // Hide the bottom bar in the question flow so it never covers "Check answer".
@@ -228,7 +230,33 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </header>
 
-        <main className="page-container">{children}</main>
+        <main className="page-container">
+          {user && isBanned && !isAdmin ? (
+            <div className="card empty-state">
+              <span className="empty-icon empty-icon-warn">
+                <XCircle size={30} aria-hidden="true" />
+              </span>
+              <h1>Your account is banned</h1>
+              <p>
+                You cannot practise questions, use messages or class chat, or join class groups
+                while your account is banned.
+                {banReason ? ` Reason: ${banReason}.` : ''}
+              </p>
+              <p>Ask a class admin to unban your account, then sign in again.</p>
+              <div className="empty-actions">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => void handleSignOut()}
+                >
+                  <LogOut size={17} aria-hidden="true" /> Sign out
+                </button>
+              </div>
+            </div>
+          ) : (
+            children
+          )}
+        </main>
 
         <nav
           className={`bottom-nav ${inQuestionFlow ? 'bottom-nav-hidden' : ''}`}
