@@ -14,7 +14,7 @@ import {
 import { LoadingState } from '@/components/LoadingState';
 import { PaperTabs } from '@/components/PaperTabs';
 import { useProgress } from '@/components/ProgressProvider';
-import { formatShortDate } from '@/lib/attempts';
+import { formatShortDate, isReviewDue } from '@/lib/attempts';
 import { getDefaultPaper, getPaperById, getQuestion } from '@/lib/questions';
 import type { Question, ReviewItem } from '@/types';
 
@@ -35,6 +35,7 @@ function ReviewPageContent() {
 
   const entries: ReviewEntry[] = reviewQueue
     .filter((item) => item.paperId === paper.id)
+    .filter((item) => isReviewDue(item))
     .map((item) => ({ item, question: getQuestion(paper, item.questionId) }))
     .filter((entry): entry is ReviewEntry => Boolean(entry.question))
     .sort(

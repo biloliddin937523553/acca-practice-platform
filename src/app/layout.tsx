@@ -1,5 +1,8 @@
 import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
+import './styles/tokens.css';
+import './styles/base.css';
+import './styles/components.css';
 import './globals.css';
 import './session.css';
 import { AppShell } from '@/components/AppShell';

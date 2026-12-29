@@ -34,20 +34,13 @@ interface NavItem {
   matches: (pathname: string) => boolean;
 }
 
-const NAV_ITEMS: NavItem[] = [
+const MAIN_ITEMS: NavItem[] = [
   {
     href: '/',
-    label: 'Dashboard',
+    label: 'Home',
     shortLabel: 'Home',
     icon: Home,
     matches: (pathname) => pathname === '/',
-  },
-  {
-    href: '/study',
-    label: 'Study',
-    shortLabel: 'Study',
-    icon: BookOpen,
-    matches: (pathname) => pathname === '/study' || pathname.startsWith('/study/'),
   },
   {
     href: '/practice',
@@ -57,29 +50,39 @@ const NAV_ITEMS: NavItem[] = [
     matches: (pathname) => pathname === '/practice' || pathname.startsWith('/practice/'),
   },
   {
-    href: '/review',
-    label: 'Review list',
-    shortLabel: 'Review',
-    icon: RotateCcw,
-    matches: (pathname) => pathname === '/review' || pathname.startsWith('/review/'),
-  },
-  {
-    href: '/history',
-    label: 'Score history',
-    shortLabel: 'History',
-    icon: BarChart3,
-    matches: (pathname) => pathname === '/history' || pathname.startsWith('/attempts/'),
-  },
-  {
     href: '/mock',
-    label: 'Mock exam',
+    label: 'Mock',
     shortLabel: 'Mock',
     icon: Timer,
     matches: (pathname) => pathname === '/mock' || pathname.startsWith('/mock/'),
   },
   {
+    href: '/history',
+    label: 'Progress',
+    shortLabel: 'Progress',
+    icon: BarChart3,
+    matches: (pathname) => pathname === '/history' || pathname.startsWith('/attempts/'),
+  },
+];
+
+const MORE_ITEMS: NavItem[] = [
+  {
+    href: '/study',
+    label: 'Study',
+    shortLabel: 'Study',
+    icon: BookOpen,
+    matches: (pathname) => pathname === '/study' || pathname.startsWith('/study/'),
+  },
+  {
+    href: '/review',
+    label: 'Review',
+    shortLabel: 'Review',
+    icon: RotateCcw,
+    matches: (pathname) => pathname === '/review' || pathname.startsWith('/review/'),
+  },
+  {
     href: '/class',
-    label: 'Class group',
+    label: 'Class',
     shortLabel: 'Class',
     icon: Users,
     matches: (pathname) => pathname === '/class',
@@ -101,11 +104,9 @@ const ADMIN_NAV_ITEM: NavItem = {
   matches: (pathname) => pathname === '/admin',
 };
 
-/** Four main items stay in the mobile bottom bar; the rest are under "More". */
-const BOTTOM_MAIN_ITEMS = NAV_ITEMS.filter((item) =>
-  ['/', '/study', '/practice', '/review'].includes(item.href),
-);
-const MORE_ITEMS = NAV_ITEMS.filter((item) => !BOTTOM_MAIN_ITEMS.includes(item));
+/** Main menu: Home, Practice, Mock, Progress. Everything else lives under More. */
+const BOTTOM_MAIN_ITEMS = MAIN_ITEMS;
+const MORE_MENU_ITEMS = MORE_ITEMS;
 
 function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -150,9 +151,12 @@ export function AppShell({ children }: { children: ReactNode }) {
           <Brand light />
         </div>
 
-        <p className="nav-section-label">Study</p>
+        <p className="nav-section-label">Main</p>
         <nav className="side-nav" aria-label="Main navigation">
-          {(isAdmin ? [...NAV_ITEMS, ADMIN_NAV_ITEM] : NAV_ITEMS).map((item) => {
+          {(isAdmin ? [...MAIN_ITEMS, ...MORE_ITEMS, ADMIN_NAV_ITEM] : [
+            ...MAIN_ITEMS,
+            ...MORE_ITEMS,
+          ]).map((item) => {
             const Icon = item.icon;
             const active = item.matches(pathname);
             return (
@@ -286,7 +290,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 </button>
               </div>
               <div className="more-sheet-list">
-                {(isAdmin ? [...MORE_ITEMS, ADMIN_NAV_ITEM] : MORE_ITEMS).map((item) => {
+                {(isAdmin ? [...MORE_MENU_ITEMS, ADMIN_NAV_ITEM] : MORE_MENU_ITEMS).map((item) => {
                   const Icon = item.icon;
                   const active = item.matches(pathname);
                   return (

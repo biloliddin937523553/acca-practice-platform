@@ -4,6 +4,7 @@ import type {
   AttemptMode,
   Paper,
   QuestionProgressEntry,
+  ReviewItem,
 } from '@/types';
 
 export const MODE_LABELS: Record<AttemptMode, string> = {
@@ -188,4 +189,67 @@ export function paperProgress(
       : 0,
     topics,
   };
+}
+
+/** Accuracy rolled up by syllabus area.
+   For papers with topic areas (TX-UK areas A–F) topics are grouped by `area`.
+   For papers without areas (FR) each topic is its own area. */
+export interface AreaProgress {
+  areaId: string;
+  areaTitle: string;
+  attempted: number;
+  correct: number;
+  accuracy: number;
+  practisedPercent: number;
+  total: number;
+}
+
+export function areaProgress(paper: Paper, progress: PaperProgress): AreaProgress[] {
+  const byArea = new Map<
+    string,
+    { title: string; attempted: number; correct: number; total: number }
+  >();
+  for (const tp of progress.topics) {
+    const topic = paper.topics.find((t) => t.id === tp.topicId);
+    if (!topic) continue;
+    const areaId = topic.area ?? topic.id;
+    const areaTitle = topic.area ? topic.title : topic.title;
+    const entry = byArea.get(areaId) ?? { title: areaTitle, attempted: 0, correct: 0, total: 0 };
+    entry.attempted += tp.attempted;
+    entry.correct += tp.correct;
+    entry.total += tp.total;
+    byArea.set(areaId, entry);
+  }
+  const result: AreaProgress[] = [];
+  for (const [areaId, entry] of byArea) {
+    result.push({
+      areaId,
+      areaTitle: entry.title,
+      attempted: entry.attempted,
+      correct: entry.correct,
+      accuracy: entry.attempted ? Math.round((entry.correct / entry.attempted) * 100) : 0,
+      practisedPercent: entry.total ? Math.round((entry.attempted / entry.total) * 100) : 0,
+      total: entry.total,
+    });
+  }
+  return result.sort((a, b) => b.accuracy - a.accuracy || a.areaTitle.localeCompare(b.areaTitle));
+}
+
+/** Review interval in days based on how many times a question has been missed.
+   1st miss → 1 day, 2nd → 3 days, 3rd or more → 7 days. */
+export function reviewIntervalDays(wrongCount: number): number {
+  if (wrongCount <= 1) return 1;
+  if (wrongCount === 2) return 3;
+  return 7;
+}
+
+/** The earliest instant a missed question is due back in the review list. */
+export function nextReviewAt(item: ReviewItem): string {
+  const base = new Date(item.lastWrongAt).getTime();
+  return new Date(base + reviewIntervalDays(item.wrongCount) * 24 * 60 * 60 * 1000).toISOString();
+}
+
+/** True when a missed question is due back in the review list right now. */
+export function isReviewDue(item: ReviewItem): boolean {
+  return new Date(nextReviewAt(item)).getTime() <= Date.now();
 }

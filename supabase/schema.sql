@@ -694,6 +694,10 @@ alter table public.class_message_reactions enable row level security;
 alter table public.pinned_class_messages enable row level security;
 alter table public.message_reports enable row level security;
 alter table public.study_books enable row level security;
+alter table public.study_progress enable row level security;
+alter table public.study_notes enable row level security;
+alter table public.study_bookmarks enable row level security;
+alter table public.study_highlights enable row level security;
 
 -- Admin audit trail: written only through admin_log_action, read by admins.
 create table if not exists public.admin_audit_log (

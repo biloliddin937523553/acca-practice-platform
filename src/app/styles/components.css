@@ -1,0 +1,379 @@
+/* Components · Reconcile
+   Shared component styles (Button, Card, Input, badge/chip/banner helpers).
+   Loaded globally so existing class names keep working across all pages. */
+
+/* ---------------------------------------------------------------------------
+   Button
+   --------------------------------------------------------------------------- */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 18px;
+  border: 1.5px solid transparent;
+  border-radius: var(--radius-md);
+  background: transparent;
+  font-size: 0.92rem;
+  font-weight: 650;
+  line-height: 1.2;
+  text-align: center;
+  transition:
+    background 0.16s ease,
+    border-color 0.16s ease,
+    color 0.16s ease,
+    transform 0.12s ease,
+    box-shadow 0.16s ease;
+  color: var(--color-ink);
+}
+
+.btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.btn:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.btn:disabled {
+  opacity: 0.55;
+}
+
+.btn-primary {
+  background: var(--color-primary);
+  color: #ffffff;
+  box-shadow: 0 6px 16px rgba(15, 95, 87, 0.2);
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--color-primary-strong);
+}
+
+.btn-secondary {
+  background: var(--color-surface);
+  border-color: var(--color-border-strong);
+  color: var(--color-ink);
+}
+
+.btn-secondary:hover:not(:disabled) {
+  border-color: var(--color-primary);
+  background: var(--color-primary-softer);
+  color: var(--color-primary-strong);
+}
+
+.btn-ghost {
+  color: var(--color-ink-soft);
+}
+
+.btn-ghost:hover:not(:disabled) {
+  background: rgba(19, 39, 38, 0.06);
+  color: var(--color-ink);
+}
+
+.btn-dark {
+  background: #173c39;
+  color: #ffffff;
+}
+
+.btn-dark:hover:not(:disabled) {
+  background: #0f2c2a;
+}
+
+.btn-light {
+  background: #ffffff;
+  color: var(--color-primary-strong);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.16);
+}
+
+.btn-light:hover:not(:disabled) {
+  background: #f4fbf9;
+}
+
+.btn-hero-ghost {
+  border-color: rgba(255, 255, 255, 0.35);
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.btn-hero-ghost:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.55);
+}
+
+.btn-sm {
+  min-height: 36px;
+  padding: 7px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 0.82rem;
+}
+
+.btn-lg {
+  min-height: 50px;
+  padding: 13px 22px;
+  font-size: 0.98rem;
+  border-radius: var(--radius-lg);
+}
+
+.btn-block {
+  width: 100%;
+}
+
+.count-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 21px;
+  height: 21px;
+  padding: 0 6px;
+  border-radius: var(--radius-full);
+  background: var(--color-danger-soft);
+  color: var(--color-danger-ink);
+  font-size: 0.72rem;
+  font-weight: 750;
+}
+
+/* ---------------------------------------------------------------------------
+   Card
+   --------------------------------------------------------------------------- */
+.card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-xs);
+}
+
+/* ---------------------------------------------------------------------------
+   Input
+   --------------------------------------------------------------------------- */
+.input {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1.5px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  font-size: 0.95rem;
+  color: var(--color-ink);
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.input::placeholder {
+  color: var(--color-muted-light);
+  font-weight: 500;
+}
+
+.input:focus {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px rgba(42, 157, 143, 0.18);
+}
+
+.input:disabled {
+  color: var(--color-ink-soft);
+  opacity: 1;
+  cursor: not-allowed;
+}
+
+.input-code {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1.5px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  font-family: var(--font-mono);
+  font-size: 1rem;
+  color: var(--color-ink);
+  text-align: center;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.input-code:focus {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px rgba(42, 157, 143, 0.18);
+}
+
+/* ---------------------------------------------------------------------------
+   Chip / badge
+   --------------------------------------------------------------------------- */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: var(--radius-full);
+  font-size: 0.74rem;
+  font-weight: 650;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.chip-soft {
+  background: var(--color-surface-soft);
+  border: 1px solid var(--color-border);
+  color: var(--color-ink-soft);
+}
+
+.chip-good {
+  background: var(--color-success-soft);
+  color: var(--color-success-ink);
+}
+
+.chip-bad {
+  background: var(--color-danger-soft);
+  color: var(--color-danger-ink);
+}
+
+.chip-amber {
+  background: var(--color-amber-soft);
+  color: var(--color-amber-ink);
+}
+
+/* ---------------------------------------------------------------------------
+   Banner
+   --------------------------------------------------------------------------- */
+.banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 16px;
+  margin-bottom: 18px;
+  border-radius: var(--radius-md);
+  border: 1px solid transparent;
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+.banner > svg {
+  flex: none;
+}
+
+.banner-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.banner-body strong {
+  font-weight: 700;
+}
+
+.banner-info {
+  background: var(--color-primary-soft);
+  border-color: #c7e2dc;
+  color: #174c46;
+}
+
+.banner-error {
+  background: var(--color-danger-soft);
+  border-color: #f1c9c9;
+  color: var(--color-danger-ink);
+}
+
+.banner-success {
+  background: var(--color-success-soft);
+  border-color: #bfe4d0;
+  color: var(--color-success-ink);
+}
+
+.banner .btn {
+  flex: none;
+}
+
+/* ---------------------------------------------------------------------------
+   Progress
+   --------------------------------------------------------------------------- */
+.progress-track {
+  height: 9px;
+  border-radius: var(--radius-full);
+  background: #e8e4dc;
+  overflow: hidden;
+}
+
+.progress-track-sm {
+  height: 6px;
+}
+
+.progress-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--color-primary), #2a9d8f);
+  transition: width 0.35s ease;
+}
+
+.score-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  flex: none;
+  padding: 5px 10px;
+  border-radius: var(--radius-full);
+  font-size: 0.83rem;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+.score-chip small {
+  font-size: 0.71rem;
+  font-weight: 700;
+  opacity: 0.82;
+}
+
+.score-good {
+  background: var(--color-success-soft);
+  color: var(--color-success-ink);
+}
+
+.score-mid {
+  background: var(--color-amber-soft);
+  color: var(--color-amber-ink);
+}
+
+.score-low {
+  background: var(--color-danger-soft);
+  color: var(--color-danger-ink);
+}
+
+/* ---------------------------------------------------------------------------
+   Tabs
+   --------------------------------------------------------------------------- */
+.tabs {
+  display: flex;
+  gap: 2px;
+  border-bottom: 1px solid var(--color-border);
+  margin-bottom: var(--space-6);
+}
+
+.tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 14px;
+  border-bottom: 2px solid transparent;
+  color: var(--color-muted);
+  font-size: 0.86rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+
+.tab:hover {
+  color: var(--color-ink);
+}
+
+.tab.active {
+  color: var(--color-primary);
+  border-bottom-color: var(--color-primary);
+}
+
+.tab[data-disabled='true'] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

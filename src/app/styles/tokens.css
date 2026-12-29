@@ -1,0 +1,147 @@
+/* Design tokens · Reconcile
+   Single source of truth for colour, spacing, type, radius and shadow.
+   Light mode by default; opt into dark mode with the .dark class on a parent. */
+
+/* ---------------------------------------------------------------------------
+   Colour
+   --------------------------------------------------------------------------- */
+:root {
+  --color-primary: #0f5f57;
+  --color-primary-strong: #0a4741;
+  --color-primary-soft: #e2f0ed;
+  --color-primary-softer: #f0f7f5;
+
+  --color-surface: #ffffff;
+  --color-surface-soft: #faf9f6;
+  --color-bg: #f5f3ee;
+  --color-bg-deep: #ece8df;
+
+  --color-ink: #132726;
+  --color-ink-soft: #334744;
+  --color-muted: #667975;
+  --color-muted-light: #8a9895;
+
+  --color-border: #e4dfd5;
+  --color-border-strong: #d3cdc0;
+
+  --color-success: #17744b;
+  --color-success-soft: #e6f4ec;
+  --color-success-ink: #105b3a;
+
+  --color-danger: #b43c3c;
+  --color-danger-soft: #fbeaea;
+  --color-danger-ink: #8e2a2a;
+
+  --color-amber: #d98a1c;
+  --color-amber-soft: #fdf1dd;
+  --color-amber-ink: #8a5510;
+
+  /* Legacy aliases kept so existing feature CSS keeps working. */
+  --primary: var(--color-primary);
+  --primary-strong: var(--color-primary-strong);
+  --primary-soft: var(--color-primary-soft);
+  --primary-softer: var(--color-primary-softer);
+  --surface: var(--color-surface);
+  --surface-soft: var(--color-surface-soft);
+  --bg: var(--color-bg);
+  --bg-deep: var(--color-bg-deep);
+  --ink: var(--color-ink);
+  --ink-soft: var(--color-ink-soft);
+  --muted: var(--color-muted);
+  --muted-light: var(--color-muted-light);
+  --border: var(--color-border);
+  --border-strong: var(--color-border-strong);
+  --success: var(--color-success);
+  --success-soft: var(--color-success-soft);
+  --success-ink: var(--color-success-ink);
+  --danger: var(--color-danger);
+  --danger-soft: var(--color-danger-soft);
+  --danger-ink: var(--color-danger-ink);
+  --amber: var(--color-amber);
+  --amber-soft: var(--color-amber-soft);
+  --amber-ink: var(--color-amber-ink);
+}
+
+/* ---------------------------------------------------------------------------
+   Dark mode
+   --------------------------------------------------------------------------- */
+.dark {
+  --color-bg: #0b1412;
+  --color-bg-deep: #0c1614;
+  --color-surface: #101c1a;
+  --color-surface-soft: #142421;
+  --color-ink: #eaf4f1;
+  --color-ink-soft: #b8d3ce;
+  --color-muted: #9bb8b2;
+  --color-muted-light: #6e8780;
+  --color-border: #23403c;
+  --color-border-strong: #335a54;
+  --color-primary: #3fc7b8;
+  --color-primary-strong: #2a9d8f;
+  --color-primary-soft: #12332f;
+  --color-primary-softer: #0c2421;
+  --color-success-soft: #173526;
+  --color-success-ink: #5fbf99;
+  --color-danger-soft: #3b1d1d;
+  --color-danger-ink: #e59292;
+  --color-amber-soft: #3d2a0e;
+  --color-amber-ink: #f0a83e;
+}
+
+/* ---------------------------------------------------------------------------
+   Spacing
+   --------------------------------------------------------------------------- */
+:root {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+}
+
+/* ---------------------------------------------------------------------------
+   Type
+   --------------------------------------------------------------------------- */
+:root {
+  --font-sans:
+    'Avenir Next', 'Segoe UI Variable Display', 'Segoe UI', system-ui,
+    -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: 'SFMono-Regular', 'Cascadia Code', 'Roboto Mono', Consolas,
+    'Liberation Mono', monospace;
+
+  --text-xs: 0.72rem;
+  --text-sm: 0.82rem;
+  --text-base: 1rem;
+  --text-lg: 1.14rem;
+  --text-xl: 1.4rem;
+  --text-2xl: 1.75rem;
+  --text-3xl: 2.3rem;
+
+  --line-tight: 1.12;
+  --line-normal: 1.55;
+  --line-relaxed: 1.8;
+}
+
+/* ---------------------------------------------------------------------------
+   Radius
+   --------------------------------------------------------------------------- */
+:root {
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --radius-xl: 26px;
+  --radius-full: 9999px;
+}
+
+/* ---------------------------------------------------------------------------
+   Shadow
+   --------------------------------------------------------------------------- */
+:root {
+  --shadow-xs: 0 1px 2px rgba(19, 39, 38, 0.04);
+  --shadow-sm: 0 2px 10px rgba(19, 39, 38, 0.05);
+  --shadow-md: 0 14px 34px rgba(19, 39, 38, 0.09);
+}

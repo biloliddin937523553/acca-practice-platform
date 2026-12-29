@@ -6,6 +6,9 @@ import {
   parseNumericInput,
 } from '../src/lib/questions';
 import type { Paper, Question, WrittenQuestion } from '../src/types';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 
 const errors: string[] = [];
 const warnings: string[] = [];
@@ -265,6 +268,40 @@ function checkPaperStructure(paper: Paper, topicIds: Set<string>) {
 }
 
 const allIds = new Set<string>();
+
+function checkRowLevelSecurity() {
+  const scriptDir = fileURLToPath(new URL('.', import.meta.url));
+  const schemaPath = join(scriptDir, '..', 'supabase', 'schema.sql');
+  let schema: string;
+  try {
+    schema = readFileSync(schemaPath, 'utf8');
+  } catch {
+    errors.push('supabase/schema.sql could not be read.');
+    return;
+  }
+
+  const createdTables = new Set<string>();
+  const createTableRegex = /create table if not exists public\.([a-z_][a-z0-9_]*)/g;
+  let match: RegExpExecArray | null;
+  while ((match = createTableRegex.exec(schema)) !== null) {
+    createdTables.add(match[1]);
+  }
+
+  const rlsTables = new Set<string>();
+  const rlsRegex = /alter table public\.([a-z_][a-z0-9_]*) enable row level security;/g;
+  while ((match = rlsRegex.exec(schema)) !== null) {
+    rlsTables.add(match[1]);
+  }
+
+  for (const table of createdTables) {
+    if (table === 'buckets' || table === 'objects') continue;
+    if (!rlsTables.has(table)) {
+      errors.push(`supabase/schema.sql: table "public.${table}" is created but Row Level Security is not enabled.`);
+    }
+  }
+}
+
+checkRowLevelSecurity();
 
 for (const paper of papers) {
   if (!paper.id || !paper.code || !paper.name) {

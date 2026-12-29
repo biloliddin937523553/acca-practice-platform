@@ -25,10 +25,10 @@ import {
   percent,
   scoreTone,
 } from '@/lib/attempts';
-import { getDefaultPaper, getPaperById, paperStats } from '@/lib/questions';
+import { getDefaultPaper, getPaperById } from '@/lib/questions';
 import { getStudyChapters } from '@/data/study';
 
-export default function DashboardPage() {
+export default function HomePage() {
   const {
     ready,
     attempts,
@@ -65,11 +65,25 @@ export default function DashboardPage() {
   const frChapters = getStudyChapters('fr').length;
   const txChapters = getStudyChapters('tx').length;
 
+  // Continue studying: most recent practice attempt with a topic.
+  const lastPractice = paperAttempts.find((attempt) => attempt.mode === 'practice' && attempt.topicId);
+  const continueTopic = lastPractice?.topicId
+    ? paper.topics.find((topic) => topic.id === lastPractice.topicId)
+    : null;
+
+  // Weakest topic: lowest accuracy among topics with at least one attempt.
+  const weakest = progress.topics
+    .filter((topicProgress) => topicProgress.attempted > 0)
+    .sort((a, b) => a.accuracy - b.accuracy)[0];
+  const weakestTopic = weakest
+    ? paper.topics.find((topic) => topic.id === weakest.topicId)
+    : null;
+
   return (
     <div className="dashboard">
       <div className="welcome-row">
         <div>
-          <p className="eyebrow">Dashboard</p>
+          <p className="eyebrow">Home</p>
           <h1 className="page-title">Welcome back, {firstName}</h1>
         </div>
         <div className="welcome-actions">
@@ -93,6 +107,125 @@ export default function DashboardPage() {
           </div>
         </div>
       ) : null}
+
+      {/* Quick study actions */}
+      <section aria-label="Continue studying" className="page-head">
+        <div>
+          <h2 className="section-title">Continue studying</h2>
+          <p className="section-subtitle">Pick up where you left off.</p>
+        </div>
+      </section>
+
+      <div className="dash-grid">
+        <div className="card">
+          <div className="section-title-row">
+            <div>
+              <h3 className="section-title">Continue</h3>
+              <p className="section-subtitle">Your most recent topic.</p>
+            </div>
+          </div>
+          {continueTopic ? (
+            <Link
+              href={`/practice/${continueTopic.id}`}
+              className="topic-progress-item"
+              style={{ ['--accent' as string]: continueTopic.accent }}
+            >
+              <div className="topic-progress-head">
+                <div className="topic-progress-name">
+                  <span className="topic-dot" aria-hidden="true" />
+                  <span>{continueTopic.shortTitle}</span>
+                </div>
+              </div>
+              <div className="topic-progress-meta">
+                <span>Last practised {formatShortDate(lastPractice?.completedAt ?? '')}</span>
+              </div>
+            </Link>
+          ) : (
+            <div className="empty-inline">
+              <span className="empty-inline-icon">
+                <BookOpen size={22} aria-hidden="true" />
+              </span>
+              <h3>Nothing to continue yet</h3>
+              <p>Choose a topic to start your first session.</p>
+              <Link href="/practice" className="btn btn-primary btn-sm">
+                Choose a topic
+              </Link>
+            </div>
+          )}
+        </div>
+
+        <div className="card">
+          <div className="section-title-row">
+            <div>
+              <h3 className="section-title">Weakest topic</h3>
+              <p className="section-subtitle">Lowest accuracy on questions you&apos;ve attempted.</p>
+            </div>
+          </div>
+          {weakestTopic && weakest ? (
+            <Link
+              href={`/practice/${weakestTopic.id}`}
+              className="topic-progress-item"
+              style={{ ['--accent' as string]: weakestTopic.accent }}
+            >
+              <div className="topic-progress-head">
+                <div className="topic-progress-name">
+                  <span className="topic-dot" aria-hidden="true" />
+                  <span>{weakestTopic.shortTitle}</span>
+                </div>
+                <span className="topic-progress-count">{weakest.accuracy}% accuracy</span>
+              </div>
+              <div className="progress-track progress-track-sm">
+                <div
+                  className="progress-fill"
+                  style={{ width: `${weakest.practisedPercent}%`, background: weakestTopic.accent }}
+                />
+              </div>
+              <div className="topic-progress-meta">
+                <span>
+                  {weakest.attempted}/{weakest.total} attempted
+                </span>
+                <span>
+                  {weakest.total - weakest.attempted} left to try
+                </span>
+              </div>
+            </Link>
+          ) : (
+            <div className="empty-inline">
+              <span className="empty-inline-icon">
+                <Target size={22} aria-hidden="true" />
+              </span>
+              <h3>No weak topic yet</h3>
+              <p>Answer a few questions and your weakest topic will appear here.</p>
+            </div>
+          )}
+        </div>
+
+        <div className="card">
+          <div className="section-title-row">
+            <div>
+              <h3 className="section-title">Reviews due</h3>
+              <p className="section-subtitle">Missed questions waiting to be cleared.</p>
+            </div>
+            <Link href="/review" className="link-more">
+              Review list <ArrowRight size={15} aria-hidden="true" />
+            </Link>
+          </div>
+          <div className="stat-card" style={{ padding: '26px 18px', textAlign: 'center' }}>
+            <span className="stat-icon stat-amber">
+              <RotateCcw size={20} aria-hidden="true" />
+            </span>
+            <div>
+              <p className="stat-label">Questions to review</p>
+              <p className="stat-value">{reviewCount}</p>
+              <p className="stat-note">
+                {reviewCount > 0
+                  ? 'Missed questions to clear'
+                  : 'No missed questions right now'}
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
 
       <div className="paper-quick-links" aria-label="Study and practice">
         <Link href="/study" className="card paper-quick-link">
@@ -183,7 +316,7 @@ export default function DashboardPage() {
         </div>
       </section>
 
-      <section className="stats-grid" aria-label="Your FR stats">
+      <section className="stats-grid" aria-label="Your stats">
         <div className="card stat-card">
           <span className="stat-icon stat-teal">
             <BookOpenCheck size={20} aria-hidden="true" />
@@ -194,7 +327,7 @@ export default function DashboardPage() {
               {progress.attempted}
               <span className="stat-of"> / {stats.totalQuestions}</span>
             </p>
-            <p className="stat-note">{progress.practisedPercent}% of the FR question bank</p>
+            <p className="stat-note">{progress.practisedPercent}% of the question bank</p>
           </div>
         </div>
         <div className="card stat-card">
@@ -263,138 +396,82 @@ export default function DashboardPage() {
         </Link>
       </div>
 
-      <div className="dash-grid">
-        <section aria-label="Topic progress">
-          <div className="section-title-row">
-            <div>
-              <h2 className="section-title">Topic progress</h2>
-              <p className="section-subtitle">Based on your latest answer to each question.</p>
+      <section aria-label="Recent sessions">
+        <div className="section-title-row">
+          <div>
+            <h2 className="section-title">Recent sessions</h2>
+            <p className="section-subtitle">Every practice, mock and review is saved.</p>
+          </div>
+          {paperAttempts.length > 0 ? (
+            <Link href="/history" className="link-more">
+              History <ArrowRight size={15} aria-hidden="true" />
+            </Link>
+          ) : null}
+        </div>
+
+        <div className="card recent-card">
+          {recentAttempts.length === 0 ? (
+            <div className="empty-inline">
+              <span className="empty-inline-icon">
+                <BarChart3 size={22} aria-hidden="true" />
+              </span>
+              <h3>No sessions yet</h3>
+              <p>Start with one topic. Your scores will appear here.</p>
+              <Link href="/practice" className="btn btn-primary btn-sm">
+                Choose a topic
+              </Link>
             </div>
-            <Link href="/practice" className="link-more">
-              All topics <ArrowRight size={15} aria-hidden="true" />
+          ) : (
+            <ul className="activity-list">
+              {recentAttempts.map((attempt) => {
+                const scorePercent = percent(attempt.score, attempt.total);
+                const tone = scoreTone(scorePercent);
+                return (
+                  <li key={attempt.id}>
+                    <Link href={`/attempts/${attempt.id}`} className="activity-item">
+                      <span className={`activity-icon activity-${attempt.mode}`}>
+                        {attempt.mode === 'mock' ? (
+                          <Timer size={17} aria-hidden="true" />
+                        ) : attempt.mode === 'review' ? (
+                          <RotateCcw size={17} aria-hidden="true" />
+                        ) : (
+                          <BookOpenCheck size={17} aria-hidden="true" />
+                        )}
+                      </span>
+                      <span className="activity-main">
+                        <span className="activity-title">{attemptTitle(paper, attempt)}</span>
+                        <span className="activity-meta">
+                          {modeLabel(attempt.mode)} · {formatShortDate(attempt.completedAt)}
+                        </span>
+                      </span>
+                      <span className={`score-chip score-${tone}`}>
+                        {attempt.score}/{attempt.total}
+                        <small>{scorePercent}%</small>
+                      </span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+
+        <div className="card tip-card">
+          <div className="tip-icon">
+            <Users size={19} aria-hidden="true" />
+          </div>
+          <div>
+            <h3>Study with your class</h3>
+            <p>
+              Sign in, create a class group and share the join code. Everyone in the group can
+              see each other&apos;s latest FR score.
+            </p>
+            <Link href="/class" className="link-more">
+              Open class group <ArrowRight size={15} aria-hidden="true" />
             </Link>
           </div>
-          <div className="card topics-card">
-            {progress.topics.map((topicProgress) => {
-              const topic = paper.topics.find((item) => item.id === topicProgress.topicId);
-              if (!topic) return null;
-              return (
-                <Link
-                  key={topic.id}
-                  href={`/practice/${topic.id}`}
-                  className="topic-progress-item"
-                  style={{ ['--accent' as string]: topic.accent }}
-                >
-                  <div className="topic-progress-head">
-                    <div className="topic-progress-name">
-                      <span className="topic-dot" aria-hidden="true" />
-                      <span>{topic.shortTitle}</span>
-                    </div>
-                    <span className="topic-progress-count">
-                      {topicProgress.attempted}/{topicProgress.total} practised
-                    </span>
-                  </div>
-                  <div className="progress-track progress-track-sm">
-                    <div
-                      className="progress-fill"
-                      style={{ width: `${topicProgress.practisedPercent}%`, background: topic.accent }}
-                    />
-                  </div>
-                  <div className="topic-progress-meta">
-                    <span>
-                      {topicProgress.attempted > 0
-                        ? `${topicProgress.accuracy}% accuracy`
-                        : 'Not started yet'}
-                    </span>
-                    <span>
-                      {topicProgress.attempted === topicProgress.total && topicProgress.total > 0
-                        ? 'All questions seen'
-                        : `${topicProgress.total - topicProgress.attempted} left to try`}
-                    </span>
-                  </div>
-                </Link>
-              );
-            })}
-          </div>
-        </section>
-
-        <section aria-label="Recent sessions">
-          <div className="section-title-row">
-            <div>
-              <h2 className="section-title">Recent sessions</h2>
-              <p className="section-subtitle">Every practice, mock and review is saved.</p>
-            </div>
-            {paperAttempts.length > 0 ? (
-              <Link href="/history" className="link-more">
-                History <ArrowRight size={15} aria-hidden="true" />
-              </Link>
-            ) : null}
-          </div>
-
-          <div className="card recent-card">
-            {recentAttempts.length === 0 ? (
-              <div className="empty-inline">
-                <span className="empty-inline-icon">
-                  <BarChart3 size={22} aria-hidden="true" />
-                </span>
-                <h3>No sessions yet</h3>
-                <p>Start with one topic. Your scores will appear here.</p>
-                <Link href="/practice" className="btn btn-primary btn-sm">
-                  Choose a topic
-                </Link>
-              </div>
-            ) : (
-              <ul className="activity-list">
-                {recentAttempts.map((attempt) => {
-                  const scorePercent = percent(attempt.score, attempt.total);
-                  const tone = scoreTone(scorePercent);
-                  return (
-                    <li key={attempt.id}>
-                      <Link href={`/attempts/${attempt.id}`} className="activity-item">
-                        <span className={`activity-icon activity-${attempt.mode}`}>
-                          {attempt.mode === 'mock' ? (
-                            <Timer size={17} aria-hidden="true" />
-                          ) : attempt.mode === 'review' ? (
-                            <RotateCcw size={17} aria-hidden="true" />
-                          ) : (
-                            <BookOpenCheck size={17} aria-hidden="true" />
-                          )}
-                        </span>
-                        <span className="activity-main">
-                          <span className="activity-title">{attemptTitle(paper, attempt)}</span>
-                          <span className="activity-meta">
-                            {modeLabel(attempt.mode)} · {formatShortDate(attempt.completedAt)}
-                          </span>
-                        </span>
-                        <span className={`score-chip score-${tone}`}>
-                          {attempt.score}/{attempt.total}
-                          <small>{scorePercent}%</small>
-                        </span>
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </div>
-
-          <div className="card tip-card">
-            <div className="tip-icon">
-              <Users size={19} aria-hidden="true" />
-            </div>
-            <div>
-              <h3>Study with your class</h3>
-              <p>
-                Sign in, create a class group and share the join code. Everyone in the group can
-                see each other&apos;s latest FR score.
-              </p>
-              <Link href="/class" className="link-more">
-                Open class group <ArrowRight size={15} aria-hidden="true" />
-              </Link>
-            </div>
-          </div>
-        </section>
-      </div>
+        </div>
+      </section>
 
       <p className="fine-print">
         {paper.code} · {paper.name}. {paper.examNote} All questions here are original practice
@@ -402,4 +479,15 @@ export default function DashboardPage() {
       </p>
     </div>
   );
+}
+
+function paperStats(paper: ReturnType<typeof getDefaultPaper>) {
+  const mcqCount = paper.questions.filter((q) => q.type === 'mcq').length;
+  const numericCount = paper.questions.filter((q) => q.type === 'numeric').length;
+  return {
+    totalQuestions: paper.questions.length,
+    mcqCount,
+    numericCount,
+    totalTopics: paper.topics.length,
+  };
 }

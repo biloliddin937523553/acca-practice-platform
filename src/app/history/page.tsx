@@ -14,20 +14,24 @@ import { LoadingState } from '@/components/LoadingState';
 import { useProgress } from '@/components/ProgressProvider';
 import {
   attemptTitle,
+  areaProgress,
   formatDateTime,
   formatDuration,
   modeLabel,
+  paperProgress,
   percent,
   scoreTone,
 } from '@/lib/attempts';
 import { getDefaultPaper, getPaperById } from '@/lib/questions';
 
 export default function HistoryPage() {
-  const { ready, attempts } = useProgress();
+  const { ready, attempts, questionProgress } = useProgress();
 
   if (!ready) return <LoadingState label="Loading your score history…" />;
 
   const defaultPaper = getDefaultPaper();
+  const progress = paperProgress(defaultPaper, attempts, questionProgress);
+  const areas = areaProgress(defaultPaper, progress);
   const history = [...attempts].sort(
     (a, b) => new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime(),
   );
@@ -115,6 +119,42 @@ export default function HistoryPage() {
               </div>
             </div>
           </div>
+
+          {areas.length > 0 ? (
+            <section aria-label="Accuracy by syllabus area">
+              <div className="section-title-row">
+                <div>
+                  <h2 className="section-title">Accuracy by syllabus area</h2>
+                  <p className="section-subtitle">
+                    Based on your latest answer to each question.
+                  </p>
+                </div>
+              </div>
+              <div className="dash-grid" style={{ marginBottom: 26 }}>
+                {areas.map((area) => {
+                  const tone = scoreTone(area.accuracy);
+                  return (
+                    <div key={area.areaId} className="card stat-card">
+                      <div>
+                        <p className="stat-label">{area.areaTitle}</p>
+                        <p className="stat-value">
+                          {area.attempted > 0 ? `${area.accuracy}%` : '—'}
+                        </p>
+                        <p className="stat-note">
+                          {area.attempted > 0
+                            ? `${area.correct} / ${area.attempted} correct`
+                            : 'Not attempted yet'}
+                        </p>
+                        <span className={`score-chip score-${tone}`}>
+                          {area.attempted}/{area.total}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          ) : null}
 
           <div className="card history-card">
             <ul className="history-list">
