@@ -2,13 +2,14 @@
 
 import Link from 'next/link';
 import Image from 'next/image';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { MessageCircle, Pin } from 'lucide-react';
 import { useProgress } from '@/components/ProgressProvider';
 import {
   getConversations,
   uiErrorMessage,
 } from '@/lib/messaging';
+import { getSupabaseClient } from '@/lib/supabase/client';
 import type { Conversation } from '@/types';
 
 interface ConversationsListProps {
@@ -22,6 +23,7 @@ export function ConversationsList({
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const channelRef = useRef<ReturnType<NonNullable<ReturnType<typeof getSupabaseClient>>['channel']> | null>(null);
 
   const loadConversations = useCallback(async () => {
     setLoading(true);
@@ -39,6 +41,29 @@ export function ConversationsList({
   useEffect(() => {
     if (!ready || !supabaseEnabled || !user) return;
     void Promise.resolve().then(() => loadConversations());
+
+    const supabase = getSupabaseClient();
+    if (!supabase) return;
+
+    channelRef.current = supabase
+      .channel('conversation-list')
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'conversations' }, () => {
+        void loadConversations();
+      })
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'conversations' }, () => {
+        void loadConversations();
+      })
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'conversations' }, () => {
+        void loadConversations();
+      })
+      .subscribe();
+
+    return () => {
+      if (channelRef.current) {
+        supabase.removeChannel(channelRef.current);
+        channelRef.current = null;
+      }
+    };
   }, [ready, supabaseEnabled, user, loadConversations]);
 
   if (!ready) return null;

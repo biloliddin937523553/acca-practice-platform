@@ -15,10 +15,11 @@ function enrichMessages(
   });
 }
 
-/** Fetches messages in a conversation, ordered oldest first. Returns messages (with resolved attachments and reply targets) and whether more exist. */
+/** Fetches messages in a conversation, newest first. Returns messages (with resolved attachments and reply targets) ordered oldest-first for display, and whether more older messages exist.
+   Pass `before` = createdAt of the oldest message currently shown to load older pages on scroll up. */
 export async function getMessages(
   conversationId: string,
-  limit = 100,
+  limit = 50,
   before?: string,
 ): Promise<{ messages: DirectMessage[]; hasMore: boolean }> {
   const client = requireSupabase();
@@ -29,7 +30,7 @@ export async function getMessages(
     .from('direct_messages')
     .select('id, conversation_id, sender_id, body, attachment_id, reply_to_id, created_at, edited_at')
     .eq('conversation_id', conversationId)
-    .order('created_at', { ascending: true })
+    .order('created_at', { ascending: false })
     .limit(limit + 1);
 
   if (before) {
@@ -43,19 +44,23 @@ export async function getMessages(
   const hasMore = rows.length > limit;
   const pageRows = hasMore ? rows.slice(0, limit) : rows;
 
+  // Reverse to oldest-first for display.
+  const base: DirectMessage[] = pageRows
+    .slice()
+    .reverse()
+    .map((m) => ({
+      id: m.id,
+      conversationId: m.conversation_id,
+      senderId: m.sender_id,
+      body: m.body,
+      attachmentId: m.attachment_id ?? null,
+      replyToId: m.reply_to_id ?? null,
+      createdAt: m.created_at,
+      editedAt: m.edited_at ?? null,
+    }));
+
   // Mark messages as read by the current user.
   await client.rpc('mark_messages_read', { p_conversation_id: conversationId });
-
-  const base: DirectMessage[] = pageRows.map((m) => ({
-    id: m.id,
-    conversationId: m.conversation_id,
-    senderId: m.sender_id,
-    body: m.body,
-    attachmentId: m.attachment_id ?? null,
-    replyToId: m.reply_to_id ?? null,
-    createdAt: m.created_at,
-    editedAt: m.edited_at ?? null,
-  }));
 
   const attachmentIds = base.map((m) => m.attachmentId).filter(Boolean) as string[];
   const attachmentMap = await resolveAttachmentUrls(attachmentIds);

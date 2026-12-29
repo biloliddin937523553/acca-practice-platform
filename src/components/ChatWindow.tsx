@@ -664,19 +664,90 @@ export function ChatWindow({
       void fetchReadStatus();
     };
 
+    const handleMessageUpdate = async (payload: { new: Record<string, unknown> }) => {
+      const row = payload.new;
+      const id = String(row.id);
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === id
+            ? {
+                ...m,
+                body: String(row.body ?? m.body),
+                editedAt: (row.edited_at as string | null) ?? m.editedAt,
+              }
+            : m
+        ),
+      );
+      void fetchReadStatus();
+    };
+
+    // No conversation_id filter: match the deleted primary key against loaded rows.
+    const handleMessageDelete = (payload: { old: Record<string, unknown> }) => {
+      const id = (payload.old as { id: string }).id;
+      if (!id) return;
+      setMessages((prev) => prev.filter((m) => m.id !== String(id)));
+      setActionForId((cur) => (cur === String(id) ? null : cur));
+      setReactionsOpen((prev) => { const p = { ...prev }; delete p[String(id)]; return p; });
+      setReactionsMap((prev) => { const p = new Map(prev); p.delete(String(id)); return p; });
+    };
+
+    const handleReactionInsert = async (payload: { new: Record<string, unknown> }) => {
+      const row = payload.new;
+      const messageId = String(row.message_id);
+      const userId = String(row.user_id);
+      const emoji = String(row.emoji);
+      const createdAt = String(row.created_at);
+      setReactionsMap((prev) => {
+        const p = new Map(prev);
+        const current = p.get(messageId) ?? [];
+        if (current.some((r) => r.userId === userId && r.emoji === emoji)) return p;
+        p.set(messageId, [...current, { messageId, userId, emoji, createdAt }]);
+        return p;
+      });
+    };
+
+    // No conversation_id filter: match the deleted primary key against loaded rows.
+    const handleReactionDelete = (payload: { old: Record<string, unknown> }) => {
+      const row = payload.old;
+      const messageId = String(row.message_id);
+      const userId = String(row.user_id);
+      const emoji = String(row.emoji);
+      setReactionsMap((prev) => {
+        const p = new Map(prev);
+        const current = p.get(messageId) ?? [];
+        p.set(
+          messageId,
+          current.filter((r) => !(r.userId === userId && r.emoji === emoji)),
+        );
+        return p;
+      });
+    };
+
+    const handleReadReceipt = async (payload: { new: Record<string, unknown> }) => {
+      const row = payload.new;
+      const messageId = String(row.message_id);
+      setReadMessageIds((prev) => new Set([...prev, messageId]));
+    };
+
     channelRef.current = supabase
       .channel(`conversation:${conversationId}`)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'direct_messages', filter: `conversation_id=eq.${conversationId}` }, (payload) => {
         void handleInsert(payload as unknown as { new: Record<string, unknown> });
       })
-      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'direct_messages', filter: `conversation_id=eq.${conversationId}` }, (payload) => {
-        const id = (payload as unknown as { old: { id: string } }).old?.id;
-        if (id) {
-          setMessages((prev) => prev.filter((m) => m.id !== id));
-          setActionForId((cur) => (cur === id ? null : cur));
-          setReactionsOpen((prev) => { const p = { ...prev }; delete p[id]; return p; });
-          setReactionsMap((prev) => { const p = new Map(prev); p.delete(id); return p; });
-        }
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'direct_messages', filter: `conversation_id=eq.${conversationId}` }, (payload) => {
+        void handleMessageUpdate(payload as unknown as { new: Record<string, unknown> });
+      })
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'direct_messages' }, (payload) => {
+        void handleMessageDelete(payload as unknown as { old: Record<string, unknown> });
+      })
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'message_reactions' }, (payload) => {
+        void handleReactionInsert(payload as unknown as { new: Record<string, unknown> });
+      })
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'message_reactions' }, (payload) => {
+        void handleReactionDelete(payload as unknown as { old: Record<string, unknown> });
+      })
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'message_read_receipts' }, (payload) => {
+        void handleReadReceipt(payload as unknown as { new: Record<string, unknown> });
       })
       .on('broadcast', { event: 'typing' }, (payload: { payload: { userId: string } }) => {
         const userId = payload.payload?.userId;

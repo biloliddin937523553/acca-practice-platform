@@ -61,6 +61,12 @@ export async function getGroupInfo(conversationId: string): Promise<GroupInfo | 
   if (error) throw error;
   const row = (data ?? [])[0];
   if (!row) return null;
+  const participants = (row.participants as Array<Record<string, unknown>> ?? []).map((p) => ({
+    userId: String(p.user_id ?? p.userId ?? ''),
+    displayName: String(p.display_name ?? p.displayName ?? ''),
+    avatarUrl: (p.avatar_url ?? p.avatarUrl ?? null) as string | null,
+    role: (p.role as 'admin' | 'member') ?? 'member',
+  }));
   return {
     conversationId: String(row.conversation_id),
     name: row.name,
@@ -70,7 +76,7 @@ export async function getGroupInfo(conversationId: string): Promise<GroupInfo | 
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     memberCount: row.member_count ?? 0,
-    participants: row.participants ?? [],
+    participants,
   };
 }
 
