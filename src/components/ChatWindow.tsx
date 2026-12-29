@@ -662,7 +662,9 @@ export function ChatWindow({
         } catch { /* non-fatal */ }
       }
       upsertMessage(base);
-      void markMessagesRead(conversationId);
+      if (document.visibilityState === 'visible') {
+        void markMessagesRead(conversationId);
+      }
       void fetchReadStatus();
     };
 

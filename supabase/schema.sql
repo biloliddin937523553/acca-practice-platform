@@ -2032,12 +2032,6 @@ begin
 end $$;
 do $$
 begin
-  if not exists (select 1 from pg_publication_tables where pubname='supabase_realtime' and schemaname='public' and tablename='message_reactions') then
-    alter publication supabase_realtime add table public.message_reactions;
-  end if;
-end $$;
-do $$
-begin
   if not exists (select 1 from pg_publication_tables where pubname='supabase_realtime' and schemaname='public' and tablename='message_read_receipts') then
     alter publication supabase_realtime add table public.message_read_receipts;
   end if;
@@ -2248,6 +2242,13 @@ create table if not exists public.message_reactions (
   created_at timestamptz not null default now(),
   primary key (message_id, user_id, emoji)
 );
+
+do $$
+begin
+  if not exists (select 1 from pg_publication_tables where pubname='supabase_realtime' and schemaname='public' and tablename='message_reactions') then
+    alter publication supabase_realtime add table public.message_reactions;
+  end if;
+end $$;
 
 -- Group conversation metadata. One row per group conversation.
 create table if not exists public.group_conversation_meta (
