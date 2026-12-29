@@ -168,3 +168,46 @@ export async function searchDirectMessages(
     editedAt: (m.edited_at as string | null) ?? null,
   }));
 }
+
+/** Toggles a pin on a direct message. Any participant can pin or unpin. */
+export async function togglePinMessage(messageId: string): Promise<void> {
+  const client = requireSupabase();
+  const { error } = await client.rpc('toggle_pin_message', { p_message_id: messageId });
+  if (error) throw error;
+}
+
+/** Forwards a direct message to another conversation the user participates in. Returns the new message id. */
+export async function forwardMessage(messageId: string, targetConversationId: string): Promise<string> {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('forward_message', {
+    p_message_id: messageId,
+    p_target_conversation_id: targetConversationId,
+  });
+  if (error) throw error;
+  return data as string;
+}
+
+/** Updates the current user's last_seen_at. Only their own profile is touched. */
+export async function updateLastSeen(): Promise<void> {
+  const client = requireSupabase();
+  const { error } = await client.rpc('update_last_seen');
+  if (error) throw error;
+}
+
+/** Gets the ids of pinned messages in a conversation. */
+export async function getPinnedMessageIds(conversationId: string): Promise<string[]> {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('get_pinned_message_ids', { p_conversation_id: conversationId });
+  if (error) throw error;
+  return ((data ?? []) as Array<Record<string, unknown>>).map((r) => String(r.message_id));
+}
+
+/** Mutes or unmutes the current user for a conversation. Pass null to unmute. */
+export async function setConversationMute(conversationId: string, mutedUntil: string | null): Promise<void> {
+  const client = requireSupabase();
+  const { error } = await client.rpc('set_conversation_mute', {
+    p_conversation_id: conversationId,
+    p_muted_until: mutedUntil,
+  });
+  if (error) throw error;
+}

@@ -25,7 +25,8 @@ create table if not exists public.profiles (
   ban_reason text,
   banned_at timestamptz,
   created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
+  updated_at timestamptz not null default now(),
+  last_seen_at timestamptz
 );
 
 -- Add the admin columns to projects created before this update.
@@ -1457,7 +1458,9 @@ alter table public.profiles add column if not exists avatar_url text;
 create table if not exists public.conversations (
   id uuid primary key default gen_random_uuid(),
   created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
+  updated_at timestamptz not null default now(),
+  is_muted boolean not null default false,
+  muted_until timestamptz
 );
 
 -- Links users to conversations. Each conversation has exactly two participants.
@@ -3238,7 +3241,7 @@ grant execute on function public.admin_edit_message(uuid, text) to authenticated
 grant execute on function public.admin_get_notes(uuid) to authenticated;
 grant execute on function public.admin_add_note(uuid, text) to authenticated;
 grant execute on function public.admin_edit_note(uuid, text) to authenticated;
-grant execute on function public.admin_delete_note(uuid) to authenticated;
+grant execute on function public.admin_delete_note(uuid, text) to authenticated;
 grant execute on function public.admin_list_direct_messages(text, int, int) to authenticated;
 grant execute on function public.admin_edit_direct_message(uuid, text) to authenticated;
 grant execute on function public.admin_delete_direct_message(uuid) to authenticated;
@@ -3246,4 +3249,354 @@ grant execute on function public.report_message(uuid, text, text) to authenticat
 grant execute on function public.admin_get_message_reports(text) to authenticated;
 grant execute on function public.admin_resolve_report(uuid, text) to authenticated;
 grant execute on function public.admin_set_mute(uuid, timestamptz) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Messaging Phase 2: per-user mute, pinned direct messages, forward, last seen
+-- Safe to run more than once. Does not delete data.
+-- ---------------------------------------------------------------------------
+
+-- Move mute settings from conversations to conversation_participants (per-user mute).
+alter table public.conversations drop column if exists is_muted;
+alter table public.conversations drop column if exists muted_until;
+
+alter table public.conversation_participants add column if not exists is_muted boolean not null default false;
+alter table public.conversation_participants add column if not exists muted_until timestamptz;
+
+-- Pinned direct messages: one row per pinned message in a conversation.
+create table if not exists public.pinned_direct_messages (
+  id uuid primary key default gen_random_uuid(),
+  message_id uuid not null references public.direct_messages (id) on delete cascade,
+  conversation_id uuid not null references public.conversations (id) on delete cascade,
+  pinned_by uuid not null references auth.users (id) on delete cascade,
+  pinned_at timestamptz not null default now(),
+  unique (message_id)
+);
+
+create index if not exists pinned_direct_messages_conversation_idx
+  on public.pinned_direct_messages (conversation_id);
+create index if not exists pinned_direct_messages_message_idx
+  on public.pinned_direct_messages (message_id);
+
+alter table public.pinned_direct_messages enable row level security;
+
+do $$
+declare
+  r record;
+begin
+  for r in
+    select schemaname, tablename, policyname
+    from pg_policies
+    where schemaname = 'public'
+      and tablename in ('pinned_direct_messages')
+  loop
+    execute format('drop policy if exists %I on %I.%I', r.policyname, r.schemaname, r.tablename);
+  end loop;
+end
+$$;
+
+revoke all on table public.pinned_direct_messages from anon, authenticated;
+grant select on table public.pinned_direct_messages to authenticated;
+grant insert on table public.pinned_direct_messages to authenticated;
+grant delete on table public.pinned_direct_messages to authenticated;
+
+drop policy if exists "pinned_direct_messages_select_participants" on public.pinned_direct_messages;
+create policy "pinned_direct_messages_select_participants"
+  on public.pinned_direct_messages for select
+  to authenticated
+  using (
+    exists (
+      select 1 from public.direct_messages m
+      join public.conversation_participants p on p.conversation_id = m.conversation_id
+      where m.id = pinned_direct_messages.message_id
+        and p.user_id = (select auth.uid())
+    )
+  );
+
+drop policy if exists "pinned_direct_messages_insert_participants" on public.pinned_direct_messages;
+create policy "pinned_direct_messages_insert_participants"
+  on public.pinned_direct_messages for insert
+  to authenticated
+  with check (
+    exists (
+      select 1 from public.direct_messages m
+      join public.conversation_participants p on p.conversation_id = m.conversation_id
+      where m.id = pinned_direct_messages.message_id
+        and p.user_id = (select auth.uid())
+    )
+  );
+
+drop policy if exists "pinned_direct_messages_delete_participants" on public.pinned_direct_messages;
+create policy "pinned_direct_messages_delete_participants"
+  on public.pinned_direct_messages for delete
+  to authenticated
+  using (
+    exists (
+      select 1 from public.direct_messages m
+      join public.conversation_participants p on p.conversation_id = m.conversation_id
+      where m.id = pinned_direct_messages.message_id
+        and p.user_id = (select auth.uid())
+    )
+  );
+
+do $$
+begin
+  if not exists (select 1 from pg_publication_tables where pubname='supabase_realtime' and schemaname='public' and tablename='pinned_direct_messages') then
+    alter publication supabase_realtime add table public.pinned_direct_messages;
+  end if;
+end $$;
+
+-- ---------------------------------------------------------------------------
+-- RPC functions
+-- ---------------------------------------------------------------------------
+
+-- Let the current user set their own mute for a conversation. Only their own
+-- participant row can be changed.
+create or replace function public.set_conversation_mute(
+  p_conversation_id uuid,
+  p_muted_until timestamptz
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_me uuid := auth.uid();
+begin
+  if v_me is null then
+    raise exception 'You must be signed in.';
+  end if;
+
+  update public.conversation_participants
+  set is_muted = (p_muted_until is not null),
+      muted_until = p_muted_until
+  where conversation_id = p_conversation_id
+    and user_id = v_me;
+
+  if not found then
+    raise exception 'You are not a participant in this conversation.';
+  end if;
+end;
+$$;
+
+-- Toggle a pin on a direct message. Any participant can pin or unpin.
+create or replace function public.toggle_pin_message(p_message_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_me uuid := auth.uid();
+  v_conversation_id uuid;
+  v_exists boolean;
+begin
+  if v_me is null then
+    raise exception 'You must be signed in.';
+  end if;
+
+  select conversation_id into v_conversation_id
+  from public.direct_messages
+  where id = p_message_id;
+
+  if v_conversation_id is null then
+    raise exception 'Message not found.';
+  end if;
+
+  if not exists (
+    select 1 from public.conversation_participants
+    where conversation_id = v_conversation_id and user_id = v_me
+  ) then
+    raise exception 'You are not a participant in this conversation.';
+  end if;
+
+  select exists (
+    select 1 from public.pinned_direct_messages where message_id = p_message_id
+  ) into v_exists;
+
+  if v_exists then
+    delete from public.pinned_direct_messages where message_id = p_message_id;
+  else
+    insert into public.pinned_direct_messages (message_id, conversation_id, pinned_by)
+    values (p_message_id, v_conversation_id, v_me)
+    on conflict do nothing;
+  end if;
+end;
+$$;
+
+-- Forward a direct message to another conversation the user participates in.
+create or replace function public.forward_message(
+  p_message_id uuid,
+  p_target_conversation_id uuid
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_me uuid := auth.uid();
+  v_msg_id uuid;
+  v_source_conversation_id uuid;
+  v_body text;
+  v_attachment_id uuid;
+begin
+  if v_me is null then
+    raise exception 'You must be signed in.';
+  end if;
+
+  select dm.conversation_id, dm.body, dm.attachment_id
+  into v_source_conversation_id, v_body, v_attachment_id
+  from public.direct_messages dm
+  where dm.id = p_message_id;
+
+  if v_source_conversation_id is null then
+    raise exception 'Message not found.';
+  end if;
+
+  if not exists (
+    select 1 from public.conversation_participants
+    where conversation_id = v_source_conversation_id and user_id = v_me
+  ) then
+    raise exception 'You are not a participant in the source conversation.';
+  end if;
+
+  if not exists (
+    select 1 from public.conversation_participants
+    where conversation_id = p_target_conversation_id and user_id = v_me
+  ) then
+    raise exception 'You are not a participant in the target conversation.';
+  end if;
+
+  insert into public.direct_messages (conversation_id, sender_id, body, attachment_id, reply_to_id)
+  values (p_target_conversation_id, v_me, v_body, v_attachment_id, null)
+  returning id into v_msg_id;
+
+  insert into public.message_read_receipts (message_id, user_id)
+  values (v_msg_id, v_me)
+  on conflict do nothing;
+
+  update public.conversations
+  set updated_at = now()
+  where id = p_target_conversation_id;
+
+  return v_msg_id;
+end;
+$$;
+
+-- Update the current user's last_seen_at. Only their own profile is touched.
+create or replace function public.update_last_seen()
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if auth.uid() is null then return; end if;
+
+  update public.profiles
+  set last_seen_at = now(),
+      updated_at = now()
+  where id = auth.uid();
+end;
+$$;
+
+-- Get pinned message ids for a conversation.
+create or replace function public.get_pinned_message_ids(p_conversation_id uuid)
+returns table (message_id uuid)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select message_id
+  from public.pinned_direct_messages
+  where conversation_id = p_conversation_id;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Updated get_conversation_list with per-user mute status
+-- ---------------------------------------------------------------------------
+
+create or replace function public.get_conversation_list()
+returns table (
+  id uuid, type text, updated_at timestamptz,
+  last_message_id uuid, last_message_body text, last_message_sender_id uuid, last_message_created_at timestamptz,
+  unread_count integer,
+  partner_id uuid, partner_name text, partner_avatar_url text,
+  is_muted boolean, muted_until timestamptz,
+  group_name text, group_description text, group_avatar_url text, member_count integer, group_participants jsonb
+)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare v_me uuid := auth.uid();
+begin
+  return query
+  with participant_convs as (
+    select c.id, c.type, c.updated_at, p.is_muted, p.muted_until
+    from public.conversations c
+    join public.conversation_participants p on p.conversation_id = c.id and p.user_id = v_me
+  ),
+  last_msg as (
+    select distinct on (dm.conversation_id) dm.conversation_id, dm.id, dm.body, dm.sender_id, dm.created_at
+    from public.direct_messages dm
+    join participant_convs pc on pc.id = dm.conversation_id
+    order by dm.conversation_id, dm.created_at desc
+  ),
+  unread as (
+    select dm.conversation_id, count(*)::integer as cnt
+    from public.direct_messages dm
+    join participant_convs pc on pc.id = dm.conversation_id
+    left join public.message_read_receipts r on r.message_id = dm.id and r.user_id = v_me
+    where dm.sender_id <> v_me and r.message_id is null
+    group by dm.conversation_id
+  ),
+  partners as (
+    select cp.conversation_id, cp.user_id as partner_id, pr.display_name as partner_name, pr.avatar_url as partner_avatar_url
+    from public.conversation_participants cp
+    join public.profiles pr on pr.id = cp.user_id
+    where cp.user_id <> v_me
+  ),
+  group_info as (
+    select g.conversation_id, g.name as group_name, g.description as group_description, g.avatar_url as group_avatar_url,
+           (select count(*) from public.conversation_participants p2 where p2.conversation_id = g.conversation_id)::integer as member_count,
+           coalesce((
+             select jsonb_agg(jsonb_build_object('userId', p2.user_id, 'displayName', pr.display_name, 'avatarUrl', pr.avatar_url, 'role', p2.role))
+             from public.conversation_participants p2
+             join public.profiles pr on pr.id = p2.user_id
+             where p2.conversation_id = g.conversation_id
+           ), '[]'::jsonb) as group_participants
+    from public.group_conversation_meta g
+  )
+  select pc.id, pc.type, pc.updated_at,
+         lm.id as last_message_id, lm.body as last_message_body, lm.sender_id as last_message_sender_id, lm.created_at as last_message_created_at,
+         coalesce(u.cnt, 0)::integer as unread_count,
+         pt.partner_id, pt.partner_name, pt.partner_avatar_url,
+         pc.is_muted, pc.muted_until,
+         gi.group_name, gi.group_description, gi.group_avatar_url, gi.member_count, gi.group_participants
+  from participant_convs pc
+  left join last_msg lm on lm.conversation_id = pc.id
+  left join unread u on u.conversation_id = pc.id
+  left join partners pt on pt.conversation_id = pc.id and pc.type = 'direct'
+  left join group_info gi on gi.conversation_id = pc.id and pc.type = 'group'
+  order by pc.updated_at desc;
+end;
+$$;
+
+revoke execute on function public.get_conversation_list() from public, anon;
+grant execute on function public.get_conversation_list() to authenticated;
+
+revoke all on function public.set_conversation_mute(uuid, timestamptz) from public, anon, authenticated;
+revoke all on function public.toggle_pin_message(uuid) from public, anon, authenticated;
+revoke all on function public.forward_message(uuid, uuid) from public, anon, authenticated;
+revoke all on function public.update_last_seen() from public, anon, authenticated;
+revoke all on function public.get_pinned_message_ids(uuid) from public, anon, authenticated;
+
+grant execute on function public.set_conversation_mute(uuid, timestamptz) to authenticated;
+grant execute on function public.toggle_pin_message(uuid) to authenticated;
+grant execute on function public.forward_message(uuid, uuid) to authenticated;
+grant execute on function public.update_last_seen() to authenticated;
+grant execute on function public.get_pinned_message_ids(uuid) to authenticated;
 

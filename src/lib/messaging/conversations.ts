@@ -94,6 +94,8 @@ export async function getConversations(): Promise<Conversation[]> {
           ? ((row.partner_avatar_url as string | null) ?? null)
           : undefined,
       groupInfo,
+      isMuted: row.is_muted === true,
+      mutedUntil: (row.muted_until as string | null) ?? null,
     };
   });
 
