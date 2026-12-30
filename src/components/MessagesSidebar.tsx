@@ -15,8 +15,11 @@ import {
 } from '@/lib/messaging';
 import { getSupabaseClient } from '@/lib/supabase/client';
 import type { Conversation, ChatUser } from '@/types';
+import { useRouter } from 'next/navigation';
 
 const ONE_YEAR_ISO = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString();
+
+const LONG_PRESS_MS = 500;
 
 interface MessagesSidebarProps {
   currentUserId: string;
@@ -28,6 +31,8 @@ export function MessagesSidebar({
   onStartChat,
 }: MessagesSidebarProps) {
   const { ready, supabaseEnabled, user, syncError } = useProgress();
+  const router = useRouter();
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [directoryUsers, setDirectoryUsers] = useState<ChatUser[]>([]);
   const [loading, setLoading] = useState(false);
@@ -90,7 +95,19 @@ export function MessagesSidebar({
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'conversations' }, () => {
         void loadConversations();
       })
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'conversations' }, () => {
+        void loadConversations();
+      })
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'conversations' }, () => {
+        void loadConversations();
+      })
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'direct_messages' }, () => {
+        void loadConversations();
+      })
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'direct_messages' }, () => {
+        void loadConversations();
+      })
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'direct_messages' }, () => {
         void loadConversations();
       })
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'message_read_receipts' }, () => {
@@ -126,9 +143,13 @@ export function MessagesSidebar({
 
   const toggleMute = async (convId: string, isMuted: boolean) => {
     if (isMuted) {
-      await setConversationMute(convId, null).catch((caught) => setError(uiErrorMessage(caught)));
+      await setConversationMute(convId, null)
+        .then(() => void loadConversations())
+        .catch((caught) => setError(uiErrorMessage(caught)));
     } else {
-      await setConversationMute(convId, ONE_YEAR_ISO).catch((caught) => setError(uiErrorMessage(caught)));
+      await setConversationMute(convId, ONE_YEAR_ISO)
+        .then(() => void loadConversations())
+        .catch((caught) => setError(uiErrorMessage(caught)));
     }
   };
 
@@ -136,6 +157,7 @@ export function MessagesSidebar({
     setNewMenuOpen(false);
     try {
       const convId = await getOrCreateConversation(userId);
+      void router.push(`/messages/${convId}`);
       onStartChat(convId, name);
     } catch (caught) {
       setError(uiErrorMessage(caught));
@@ -161,6 +183,7 @@ export function MessagesSidebar({
       setGroupName('');
       setSelectedMembers(new Set());
       setNewMenuOpen(false);
+      void router.push(`/messages/${convId}`);
       onStartChat(convId, groupName.trim());
     } catch (caught) {
       setError(uiErrorMessage(caught));
@@ -177,6 +200,30 @@ export function MessagesSidebar({
       return next;
     });
   };
+
+  const handleNewChat = () => {
+    setNewMenuOpen(false);
+    window.requestAnimationFrame(() => {
+      searchInputRef.current?.focus();
+    });
+  };
+
+  const clampMenuPosition = (x: number, y: number) => {
+    const menuWidth = 160;
+    const menuHeight = 40;
+    const viewportWidth = window.innerWidth;
+    const viewportHeight = window.innerHeight;
+    const clampedX = Math.min(Math.max(x, 8), viewportWidth - menuWidth - 8);
+    const clampedY = Math.min(Math.max(y, 8), viewportHeight - menuHeight - 8);
+    return { x: clampedX, y: clampedY };
+  };
+
+  const openContextMenu = (convId: string, isMuted: boolean, x: number, y: number) => {
+    const { x: clampedX, y: clampedY } = clampMenuPosition(x, y);
+    setContextMenu({ convId, isMuted, x: clampedX, y: clampedY });
+  };
+
+  const closeContextMenu = () => setContextMenu(null);
 
   if (!ready) return null;
   if (!supabaseEnabled || !user) {
@@ -215,7 +262,7 @@ export function MessagesSidebar({
   }
 
   return (
-    <div className="messages-sidebar" onClick={() => setContextMenu(null)}>
+    <div className="messages-sidebar-root" onClick={closeContextMenu}>
       <div className="messages-sidebar-header">
         <button
           type="button"
@@ -232,9 +279,7 @@ export function MessagesSidebar({
             <button
               type="button"
               className="new-menu-item"
-              onClick={() => {
-                setNewMenuOpen(false);
-              }}
+              onClick={handleNewChat}
             >
               <MessageCircle size={14} aria-hidden="true" />
               New chat
@@ -252,6 +297,7 @@ export function MessagesSidebar({
         <form className="sidebar-search" onSubmit={(e) => e.preventDefault()}>
           <Search size={16} aria-hidden="true" />
           <input
+            ref={searchInputRef}
             className="input input-sm"
             type="search"
             value={searchQuery}
@@ -336,10 +382,11 @@ export function MessagesSidebar({
                     key={conv.id}
                     conv={conv}
                     me={currentUserId}
-                    onStartChat={() => onStartChat(conv.id, conv.partnerName ?? 'Contact')}
-                    onContextMenu={(convId, isMuted, x, y) => {
-                      setContextMenu({ convId, isMuted, x: x - 8, y: y - 8 });
+                    onStartChat={() => {
+                      void router.push(`/messages/${conv.id}`);
+                      onStartChat(conv.id, conv.partnerName ?? 'Contact');
                     }}
+                    onContextMenu={openContextMenu}
                   />
                 ))}
               </ul>
@@ -436,6 +483,39 @@ function ConversationItem({
   const groupAvatar = conv.groupInfo?.avatarUrl ?? partnerAvatar;
   const memberCount = conv.groupInfo?.memberCount ?? conv.participants.length;
 
+  const longPressTimerRef = useRef<number | null>(null);
+  const isLongPressingRef = useRef(false);
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    isLongPressingRef.current = false;
+    longPressTimerRef.current = window.setTimeout(() => {
+      isLongPressingRef.current = true;
+      e.preventDefault();
+      const touch = e.touches[0];
+      onContextMenu(conv.id, isMuted, touch.clientX, touch.clientY);
+    }, LONG_PRESS_MS);
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    if (longPressTimerRef.current) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    if (isLongPressingRef.current) {
+      e.preventDefault();
+      isLongPressingRef.current = false;
+    }
+  };
+
+  const handleClick = (e: React.MouseEvent) => {
+    if (isLongPressingRef.current) {
+      e.preventDefault();
+      isLongPressingRef.current = false;
+      return;
+    }
+    onStartChat();
+  };
+
   return (
     <li
       key={conv.id}
@@ -445,11 +525,13 @@ function ConversationItem({
         e.stopPropagation();
         onContextMenu(conv.id, isMuted, e.clientX, e.clientY);
       }}
+      onTouchStart={handleTouchStart}
+      onTouchEnd={handleTouchEnd}
     >
       <Link
         href={`/messages/${conv.id}`}
         className="conversation-link"
-        onClick={onStartChat}
+        onClick={handleClick}
       >
         {conv.isPinned && (
           <span className="conversation-pin-badge" aria-hidden="true">

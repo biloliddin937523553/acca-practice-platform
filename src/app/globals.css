@@ -3719,10 +3719,7 @@ code {
 
 .chat-message {
   max-width: 85%;
-  padding: 8px 11px;
   border-radius: 12px;
-  background: var(--surface);
-  border: 1px solid var(--border);
   align-self: flex-start;
 }
 
@@ -5123,11 +5120,12 @@ code {
   display: grid;
   grid-template-columns: 320px 1fr;
   gap: 0;
-  min-height: 100dvh;
+  height: 100dvh;
+  overflow: hidden;
   background: var(--bg);
 }
 
-.messages-sidebar {
+.messages-sidebar-root {
   height: 100%;
   border-right: 1px solid var(--border);
   background: var(--surface);
@@ -5136,13 +5134,13 @@ code {
   flex-direction: column;
 }
 
-.messages-sidebar .directory-search {
+.messages-sidebar-root .directory-search {
   padding: 14px 16px;
   border-bottom: 1px solid var(--border);
   background: var(--surface-soft);
 }
 
-.messages-sidebar .directory-search input {
+.messages-sidebar-root .directory-search input {
   width: 100%;
   padding: 8px 12px;
   border-radius: 10px;
@@ -5151,15 +5149,15 @@ code {
   font-size: 0.9rem;
 }
 
-.messages-sidebar .directory-loading,
-.messages-sidebar .directory-empty {
+.messages-sidebar-root .directory-loading,
+.messages-sidebar-root .directory-empty {
   padding: 20px 16px;
   color: var(--muted);
   font-size: 0.9rem;
   text-align: center;
 }
 
-.messages-sidebar .directory-list {
+.messages-sidebar-root .directory-list {
   flex: 1;
   overflow-y: auto;
   padding: 0;
@@ -5235,6 +5233,7 @@ code {
   border-bottom: 1px solid var(--border);
   background: var(--surface-soft);
   flex-wrap: wrap;
+  position: relative;
 }
 
 .messages-sidebar-header .sidebar-search {
@@ -5364,7 +5363,7 @@ code {
   .messages-layout {
     grid-template-columns: 1fr;
   }
-  .messages-sidebar {
+  .messages-sidebar-root {
     position: absolute;
     z-index: 20;
     width: 280px;
@@ -5372,10 +5371,10 @@ code {
     transform: translateX(-100%);
     transition: transform 0.2s ease;
   }
-  .messages-sidebar.open {
+  .messages-sidebar-root.open {
     transform: translateX(0);
   }
-  .messages-sidebar.sidebar-hidden {
+  .messages-sidebar-root.sidebar-hidden {
     display: none;
   }
 }
