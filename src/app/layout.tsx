@@ -8,6 +8,7 @@ import './session.css';
 import { AppShell } from '@/components/AppShell';
 import { ProgressProvider } from '@/components/ProgressProvider';
 import { StudyDataProvider } from '@/components/StudyDataProvider';
+import { ThemeProvider } from '@/components/ThemeProvider';
 
 export const metadata: Metadata = {
   title: 'Reconcile · ACCA FR and TX-UK practice',
@@ -25,11 +26,13 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
       <body>
-        <ProgressProvider>
-          <StudyDataProvider>
-            <AppShell>{children}</AppShell>
-          </StudyDataProvider>
-        </ProgressProvider>
+        <ThemeProvider>
+          <ProgressProvider>
+            <StudyDataProvider>
+              <AppShell>{children}</AppShell>
+            </StudyDataProvider>
+          </ProgressProvider>
+        </ThemeProvider>
       </body>
     </html>
   );

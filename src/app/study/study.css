@@ -229,7 +229,7 @@
   min-height: 520px;
   border: 1px solid var(--border);
   border-radius: 12px;
-  background: #ffffff;
+  background: var(--color-surface);
 }
 
 .study-reader-empty {
@@ -443,12 +443,14 @@
   height: 19px;
   padding: 0 5px;
   border-radius: 999px;
-  background: rgba(19, 39, 38, 0.09);
+  background: var(--color-border);
+  color: var(--color-ink-soft);
   font-size: 0.7rem;
 }
 
 .studyhub-tab.is-active .studyhub-tab-count {
-  background: rgba(255, 255, 255, 0.24);
+  background: color-mix(in srgb, var(--color-ink) 25%, transparent);
+  color: var(--color-ink);
 }
 
 .study-panel-title {
@@ -854,7 +856,7 @@
   padding: 28px 30px;
   border: 1px solid var(--border-strong);
   border-radius: 20px;
-  background: linear-gradient(160deg, #ffffff 0%, var(--primary-softer) 100%);
+  background: linear-gradient(160deg, var(--color-surface) 0%, var(--color-primary-softer) 100%);
   color: var(--ink);
   font: inherit;
   text-align: center;
@@ -870,7 +872,7 @@
 }
 
 .study-flash-card.is-flipped {
-  background: linear-gradient(160deg, #ffffff 0%, var(--amber-soft) 100%);
+  background: linear-gradient(160deg, var(--color-surface) 0%, var(--color-amber-soft) 100%);
   border-color: var(--amber);
 }
 

@@ -264,7 +264,7 @@ code {
   height: 36px;
   border-radius: 50%;
   background: linear-gradient(145deg, var(--amber), var(--amber-ink));
-  color: #2b1b05;
+  color: var(--color-amber-ink);
   font-size: var(--fs-xs);
   font-weight: var(--fw-bold);
   letter-spacing: 0.02em;
@@ -527,7 +527,7 @@ code {
 }
 
 .btn-light {
-  background: #ffffff;
+  background: var(--color-surface);
   color: var(--primary-strong);
   box-shadow: var(--shadow-sm);
   border-color: var(--border);
@@ -1017,11 +1017,11 @@ code {
 
 .hero-card {
   position: absolute;
-  background: rgba(255, 255, 255, 0.94);
+  background: var(--color-surface);
   color: var(--ink);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-md);
-  border: 1px solid rgba(255, 255, 255, 0.5);
+  border: 1px solid var(--border);
 }
 
 .hero-card-main {
@@ -3286,9 +3286,9 @@ code {
     display: grid;
     grid-template-columns: repeat(6, minmax(0, 1fr));
     padding: 6px 6px calc(7px + env(safe-area-inset-bottom, 0px));
-    background: rgba(255, 255, 255, 0.97);
+    background: var(--color-surface);
     border-top: 1px solid var(--border);
-    box-shadow: 0 -6px 22px rgba(19, 39, 38, 0.07);
+    box-shadow: 0 -6px 22px rgba(0, 0, 0, 0.25);
     backdrop-filter: blur(12px);
   }
 
@@ -7987,4 +7987,38 @@ code {
   .messages-layout > aside.sidebar-hidden { display: none; }
   .messages-layout:has(> aside:not(.sidebar-hidden)) > .messages-main { display: none; }
   .app-shell .messages-layout:has(> aside:not(.sidebar-hidden)) { padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
+}
+
+/* --------------------------------------------------------------------------
+   360px mobile: tighten spacing so nothing overflows
+   -------------------------------------------------------------------------- */
+@media (max-width: 380px) {
+  .page-container {
+    padding: 16px 14px 80px;
+  }
+
+  .admin-tabs {
+    gap: 2px;
+    padding: 0 2px 8px;
+    margin-bottom: 14px;
+  }
+
+  .admin-tab {
+    padding: 6px 10px;
+    font-size: 0.82rem;
+  }
+
+  .admin-tab svg {
+    width: 12px;
+    height: 12px;
+  }
+
+  .settings-grid {
+    grid-template-columns: 1fr;
+    gap: var(--space-6);
+  }
+
+  .settings-section-body {
+    padding: var(--space-4);
+  }
 }
