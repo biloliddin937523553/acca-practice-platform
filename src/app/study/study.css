@@ -1223,7 +1223,7 @@
 }
 
 .study-callout-example {
-  background: var(--blue-soft);
+  background: var(--primary-soft);
   color: var(--ink-soft);
 }
 
@@ -1238,7 +1238,7 @@
 }
 
 .study-callout-example .study-callout-icon {
-  color: var(--blue);
+  color: var(--primary-strong);
 }
 
 .study-callout strong {
@@ -1258,7 +1258,7 @@
 .study-mark {
   padding: 0 2px;
   border-radius: 3px;
-  background: #fde68a;
+  background: var(--amber-soft);
   color: inherit;
 }
 

@@ -301,7 +301,10 @@ export function ClassChat({
         channelRef.current = null;
       }
     };
-  }, [loadMessages, loadPinned, currentUserId, currentName, groupId, messages]);
+    // `messages` is intentionally omitted: the channel filter is scoped to groupId,
+    // so recreating the subscription on every message change would drop real-time updates.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [loadMessages, loadPinned, currentUserId, currentName, groupId]);
 
   useEffect(() => {
     const list = listRef.current;

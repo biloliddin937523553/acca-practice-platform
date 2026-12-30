@@ -24,8 +24,8 @@
 
 .skeleton {
   display: block;
-  border-radius: 10px;
-  background: linear-gradient(90deg, #e9e6df 25%, #f5f3ee 37%, #e9e6df 63%);
+  border-radius: var(--radius-md);
+  background: linear-gradient(90deg, var(--bg-deep) 25%, var(--surface-soft) 37%, var(--bg-deep) 63%);
   background-size: 400% 100%;
   animation: skeleton-shimmer 1.2s ease infinite;
 }
@@ -107,9 +107,9 @@
 }
 
 .guessed-btn.is-on {
-  background: var(--amber-soft, #fdf2d9);
-  border-color: #e9c97e;
-  color: #7c4a03;
+  background: var(--amber-soft);
+  border-color: var(--amber);
+  color: var(--amber-ink);
 }
 
 .study-link {

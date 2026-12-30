@@ -1,7 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { MessageCircle, Search, Trash2, Edit2, UserX, ShieldAlert } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { MessageCircle, Search, Trash2, Edit2, ShieldAlert, ArrowRight } from 'lucide-react';
 import type { AdminDirectMessage } from '@/app/admin/types';
 
 interface AdminDirectMessagesSectionProps {
@@ -25,6 +26,7 @@ export function AdminDirectMessagesSection({
   setPage,
   deleteDirectMessage,
 }: AdminDirectMessagesSectionProps) {
+  const router = useRouter();
   const [editDrafts, setEditDrafts] = useState<Record<string, string>>({});
   const [editOpen, setEditOpen] = useState<string | null>(null);
 
@@ -168,14 +170,14 @@ export function AdminDirectMessagesSection({
                   >
                     <Trash2 size={13} aria-hidden="true" />
                   </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    onClick={() => void toggleEdit(message.id)}
-                    title="View conversation"
-                  >
-                    <UserX size={13} aria-hidden="true" />
-                  </button>
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm"
+          onClick={() => void router.push(`/messages/${message.conversationId}`)}
+          title="View conversation"
+        >
+          <ArrowRight size={13} aria-hidden="true" />
+        </button>
                 </span>
               </li>
             );
