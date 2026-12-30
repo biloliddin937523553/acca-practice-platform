@@ -476,6 +476,9 @@ export function ChatWindow({
         });
       }
       setDraft('');
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem(`draft-${conversationId}`);
+      }
       setReplyingTo(null);
       setEditingId(null);
       setEditingText('');

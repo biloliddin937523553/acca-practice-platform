@@ -2,9 +2,7 @@
 
 import { usePathname } from 'next/navigation';
 import { useProgress } from '@/components/ProgressProvider';
-import { UserDirectory } from '@/components/UserDirectory';
-import { ConversationsList } from '@/components/ConversationsList';
-import { ArrowLeft } from 'lucide-react';
+import { MessagesSidebar } from '@/components/MessagesSidebar';
 
 export default function MessagesLayout({
   children,
@@ -21,24 +19,12 @@ export default function MessagesLayout({
       <aside
         className={`messages-sidebar${inConversation ? ' sidebar-hidden' : ''}`}
       >
-        <UserDirectory
+        <MessagesSidebar
           currentUserId={currentUserId}
           onStartChat={() => {}}
         />
-        <ConversationsList currentUserId={currentUserId} />
       </aside>
       <section className="messages-main">
-        {inConversation && (
-          <button
-            type="button"
-            className="messages-back"
-            onClick={() => window.history.back()}
-            aria-label="Back to conversations"
-          >
-            <ArrowLeft size={18} aria-hidden="true" />
-            <span>Back to conversations</span>
-          </button>
-        )}
         {children}
       </section>
     </div>

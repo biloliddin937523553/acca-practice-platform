@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { LoadingState } from '@/components/LoadingState';
@@ -75,13 +74,6 @@ export default function ConversationPage() {
 
   return (
     <div className="messages-main-content">
-      <div className="page-head">
-        <div>
-          <Link href="/messages" className="chat-back-link">
-            <span>Back to messages</span>
-          </Link>
-        </div>
-      </div>
       <ChatWindow
         conversationId={conversationId ?? ''}
         type={conversationType}
