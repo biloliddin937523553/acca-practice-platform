@@ -7988,3 +7988,59 @@ code {
   .messages-layout:has(> aside:not(.sidebar-hidden)) > .messages-main { display: none; }
   .app-shell .messages-layout:has(> aside:not(.sidebar-hidden)) { padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
 }
+
+/* View activity modal - centred popup */
+.admin-modal {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  z-index: 60;
+  padding: 24px;
+  background: rgba(15, 39, 38, 0.35);
+}
+
+/* Admin tabs */
+.admin-tabs {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  padding: 0 4px 10px;
+  margin-bottom: 18px;
+  border-bottom: 1px solid var(--border);
+  scrollbar-width: thin;
+}
+
+.admin-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  font-size: 0.88rem;
+  font-weight: 650;
+  color: var(--ink-soft);
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.admin-tab:hover {
+  background: var(--surface-soft);
+  color: var(--ink);
+}
+
+.admin-tab--active {
+  background: var(--primary-softer);
+  color: var(--primary-strong);
+  border-color: var(--primary);
+}
+
+.admin-modal .admin-dialog {
+  position: relative;
+  z-index: 61;
+  width: min(900px, 100%);
+}
+.dark .mobile-topbar { background: var(--color-surface); border-bottom-color: var(--color-border); }
+.bottom-nav button { font-size: 0.625rem; font-weight: 600; }
