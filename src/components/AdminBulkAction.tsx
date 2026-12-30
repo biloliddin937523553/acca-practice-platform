@@ -64,8 +64,6 @@ export function AdminBulkAction({
 
   const selectableAccounts = accounts.filter((a) => a.id !== myUserId);
 
-  const canProceed = true;
-
   const selectedOption = ACTIONS.find((a) => a.value === action);
   const needsReason = action === 'ban';
 
@@ -158,9 +156,9 @@ export function AdminBulkAction({
           </button>
           <button
             type="button"
-            className={`btn ${selectedOption?.destructive ? 'btn-dark' : 'btn-primary'} ${!canProceed || loading ? ' opacity-50 pointer-events-none' : ''}`}
+            className={`btn ${selectedOption?.destructive ? 'btn-dark' : 'btn-primary'} ${loading ? ' opacity-50 pointer-events-none' : ''}`}
             onClick={handleSubmit}
-            disabled={!canProceed || loading}
+            disabled={loading}
           >
             {loading ? 'Processing…' : selectedOption?.label}
           </button>
