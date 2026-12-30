@@ -496,6 +496,14 @@ function ConversationItem({
     }, LONG_PRESS_MS);
   };
 
+  const handleTouchMove = () => {
+    if (longPressTimerRef.current) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    isLongPressingRef.current = false;
+  };
+
   const handleTouchEnd = (e: React.TouchEvent) => {
     if (longPressTimerRef.current) {
       window.clearTimeout(longPressTimerRef.current);
@@ -526,6 +534,7 @@ function ConversationItem({
         onContextMenu(conv.id, isMuted, e.clientX, e.clientY);
       }}
       onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
     >
       <Link
