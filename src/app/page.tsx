@@ -331,7 +331,7 @@ export default function HomePage() {
           </div>
         </div>
         <div className="card stat-card">
-          <span className="stat-icon stat-blue">
+          <span className="stat-icon stat-success">
             <Target size={20} aria-hidden="true" />
           </span>
           <div>
@@ -361,7 +361,7 @@ export default function HomePage() {
           </div>
         </div>
         <div className="card stat-card">
-          <span className="stat-icon stat-rose">
+          <span className="stat-icon stat-ink">
             <RotateCcw size={20} aria-hidden="true" />
           </span>
           <div>
