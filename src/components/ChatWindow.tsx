@@ -20,11 +20,9 @@ import {
   FileText,
   MessageCircle,
   Paperclip,
-  Pencil,
   Reply,
   Send,
   Smile,
-  Trash2,
   XCircle,
 } from 'lucide-react';
 import { getSupabaseClient } from '@/lib/supabase/client';
@@ -34,6 +32,7 @@ import {
   editMessage,
   getMessages,
   getReadStatus,
+  markMessagesRead,
   resolveAttachmentUrls,
   sendMessageWithAttachment,
   sendTextMessage,
@@ -42,18 +41,29 @@ import {
   getStickers,
   uiErrorMessage,
   uploadAndAttachFile,
+  forwardMessage,
+  togglePinMessage,
+  updateLastSeen,
+  getPinnedMessageIds,
+  getConversations,
 } from '@/lib/messaging';
-import type { DirectMessage, GroupInfo, MessageReaction, Sticker } from '@/types';
+import type { Conversation, DirectMessage, GroupInfo, MessageReaction, Sticker } from '@/types';
 import { StickerPicker } from '@/components/StickerPicker';
 import { VoiceRecorder } from '@/components/VoiceRecorder';
 import { GroupInfoPanel } from '@/components/GroupInfoPanel';
 import { ChatHeader } from '@/components/ChatHeader';
+import { JumpToBottom } from '@/components/ui/JumpToBottom';
+import { UnreadDivider } from '@/components/messaging/UnreadDivider';
+import { MessageActionsMenu } from '@/components/ui/MessageActionsMenu';
+import { useRouter } from 'next/navigation';
 
 interface ChatWindowProps {
   conversationId: string;
   type: 'direct' | 'group';
   partnerName: string | null;
   partnerAvatarUrl?: string | null;
+  partnerId?: string;
+  partnerLastSeenAt?: string | null;
   groupInfo: GroupInfo | null;
   myUserId: string;
 }
@@ -75,14 +85,14 @@ interface MessageItemProps {
   sameSender: boolean;
   status: MessageStatus;
   replyTo: DirectMessage | null;
-  actionsOpen: boolean;
-  onAction: (messageId: string, action: 'reply' | 'edit' | 'delete' | 'react') => void;
-  onToggleActions: (messageId: string) => void;
+  actionsMenuOpen: boolean;
+  onAction: (messageId: string, action: 'reply' | 'copy' | 'edit' | 'forward' | 'pin' | 'delete' | 'react' | 'contextmenu' | 'close') => void;
   onOpenImage: (url: string) => void;
   reactions: MessageReaction[];
   onReactionToggle: (emoji: string) => void;
   reactionsOpen: Record<string, boolean>;
   onToggleReactions: (messageId: string) => void;
+  isPinned: boolean;
 }
 
 function formatTime(iso: string): string {
@@ -101,7 +111,7 @@ function snippet(text: string | null | undefined, fallback = 'Attachment'): stri
   return cleaned.length > 120 ? `${cleaned.slice(0, 120)}…` : cleaned;
 }
 
-const MessageItem = memo(({ msg, partnerName, me, dayBreak, sameSender, status, replyTo, actionsOpen, onAction, onToggleActions, onOpenImage, reactions, onReactionToggle, reactionsOpen, onToggleReactions }: MessageItemProps) => {
+const MessageItem = memo(({ msg, partnerName, me, dayBreak, sameSender, status, replyTo, actionsMenuOpen, onAction, onOpenImage, reactions, onReactionToggle, reactionsOpen, onToggleReactions, isPinned }: MessageItemProps) => {
   const own = status !== 'received';
   const attachment = msg.attachment ?? null;
   const isImage = attachment?.mimeType.startsWith('image/') ?? false;
@@ -115,8 +125,17 @@ const MessageItem = memo(({ msg, partnerName, me, dayBreak, sameSender, status, 
     reactionMap.set(r.emoji, entry);
   }
 
+  const handleContextMenu = (e: React.MouseEvent) => {
+    e.preventDefault();
+    onAction(msg.id, 'contextmenu');
+  };
+
   return (
-    <div className={`chat-message ${status}`} data-message-id={msg.id}>
+    <div
+      className={`chat-message ${status} ${isPinned ? 'pinned' : ''}`}
+      data-message-id={msg.id}
+      onContextMenu={handleContextMenu}
+    >
       {dayBreak && (
         <div className="message-day">
           {new Date(msg.createdAt).toLocaleDateString([], {
@@ -128,28 +147,24 @@ const MessageItem = memo(({ msg, partnerName, me, dayBreak, sameSender, status, 
       )}
       {!sameSender && !own ? <span className="message-sender">{partnerName}</span> : null}
 
-      {actionsOpen ? (
-        <div className="message-actions" role="toolbar" aria-label="Message actions">
-          <button type="button" className="message-action-btn" onClick={() => onAction(msg.id, 'reply')} title="Reply">
-            <Reply size={15} aria-hidden="true" />
-          </button>
-          <button type="button" className="message-action-btn" onClick={() => onAction(msg.id, 'react')} title="React">
-            <Smile size={15} aria-hidden="true" />
-          </button>
-          {own ? (
-            <button type="button" className="message-action-btn" onClick={() => onAction(msg.id, 'edit')} title="Edit">
-              <Pencil size={15} aria-hidden="true" />
-            </button>
-          ) : null}
-          {own ? (
-            <button type="button" className="message-action-btn message-action-danger" onClick={() => onAction(msg.id, 'delete')} title="Delete">
-              <Trash2 size={15} aria-hidden="true" />
-            </button>
-          ) : null}
-        </div>
-      ) : null}
+      {actionsMenuOpen && (
+        <MessageActionsMenu
+          messageId={msg.id}
+          body={msg.body}
+          isPinned={isPinned}
+          isMine={own}
+          onReply={() => onAction(msg.id, 'reply')}
+          onCopy={() => onAction(msg.id, 'copy')}
+          onEdit={() => onAction(msg.id, 'edit')}
+          onForward={() => onAction(msg.id, 'forward')}
+          onPin={() => onAction(msg.id, 'pin')}
+          onDelete={() => onAction(msg.id, 'delete')}
+          onReact={() => onAction(msg.id, 'react')}
+          onClose={() => onAction(msg.id, 'close')}
+        />
+      )}
 
-      <div className="message-bubble" onClick={() => onToggleActions(msg.id)}>
+      <div className="message-bubble" onClick={() => {}}>
         {replyTo ? (
           <div className="message-quote">
             <span className="message-quote-sender">
@@ -246,14 +261,23 @@ export function ChatWindow({
   type,
   partnerName,
   partnerAvatarUrl,
+  partnerId,
+  partnerLastSeenAt,
   groupInfo,
 }: ChatWindowProps) {
   const { ready, supabaseEnabled, user, displayName: progressDisplayName } = useProgress();
+  const router = useRouter();
   const [messages, setMessages] = useState<DirectMessage[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [draft, setDraft] = useState('');
-  const [sending, setSending] = useState(false);
+  const [draft, setDraft] = useState(() => {
+    if (typeof localStorage !== 'undefined') {
+      return localStorage.getItem(`draft-${conversationId}`) ?? '';
+    }
+    return '';
+  });
+  const [sendingState, setSendingState] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
+  const [lastSendError, setLastSendError] = useState<string | null>(null);
   const [replyingTo, setReplyingTo] = useState<DirectMessage | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState('');
@@ -261,7 +285,7 @@ export function ChatWindow({
   const [typingUsers, setTypingUsers] = useState<string[]>([]);
   const [hasMoreMessages, setHasMoreMessages] = useState(true);
   const [loadingOlder, setLoadingOlder] = useState(false);
-  const [actionForId, setActionForId] = useState<string | null>(null);
+  const [actionsMenuOpen, setActionsMenuOpen] = useState<string | null>(null);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [readMessageIds, setReadMessageIds] = useState<Set<string>>(new Set());
@@ -271,10 +295,14 @@ export function ChatWindow({
   const [voiceRecorderOpen, setVoiceRecorderOpen] = useState(false);
   const [groupInfoPanelOpen, setGroupInfoPanelOpen] = useState(false);
   const [stickers, setStickers] = useState<Sticker[]>([]);
+  const [forwardingMessageId, setForwardingMessageId] = useState<string | null>(null);
+  const [forwardTargetId, setForwardTargetId] = useState<string | null>(null);
+  const [forwardConversations, setForwardConversations] = useState<Conversation[]>([]);
 
   const listRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const atBottomRef = useRef(true);
+  const [atBottom, setAtBottom] = useState(true);
   const scrollRequestRef = useRef(false);
   const dragDepthRef = useRef(0);
   const channelRef = useRef<ReturnType<NonNullable<ReturnType<typeof getSupabaseClient>>['channel']> | null>(null);
@@ -303,6 +331,11 @@ export function ChatWindow({
     el.style.height = 'auto';
     el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
   }, [draft]);
+
+  // Persist draft per conversation in localStorage.
+  useEffect(() => {
+    if (draft) localStorage.setItem(`draft-${conversationId}`, draft);
+  }, [conversationId, draft]);
 
   const fetchReadStatus = useCallback(async () => {
     try {
@@ -345,6 +378,7 @@ export function ChatWindow({
       void fetchReadStatus();
       if (opts?.scrollToBottom !== false) {
         atBottomRef.current = true;
+        setAtBottom(true);
         requestScrollToBottom();
       }
     } catch (caught) {
@@ -369,6 +403,7 @@ export function ChatWindow({
         setMessages((prev) => [...older, ...prev]);
         setHasMoreMessages(hasMore);
         atBottomRef.current = false;
+        setAtBottom(false);
       }
     } catch (caught) {
       setError(uiErrorMessage(caught));
@@ -404,11 +439,12 @@ export function ChatWindow({
   }, []);
 
   const handleSend = useCallback(async () => {
-    if (sending) return;
+    if (sendingState === 'sending') return;
     const text = draft.trim();
     if (!text && !pending) return;
 
-    setSending(true);
+    setSendingState('sending');
+    setLastSendError(null);
     setError(null);
     try {
       if (pending) {
@@ -440,16 +476,39 @@ export function ChatWindow({
         });
       }
       setDraft('');
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem(`draft-${conversationId}`);
+      }
       setReplyingTo(null);
       setEditingId(null);
       setEditingText('');
+      setSendingState('sent');
+      setTimeout(() => setSendingState('idle'), 800);
       void fetchReadStatus();
     } catch (caught) {
-      setError(uiErrorMessage(caught));
-    } finally {
-      setSending(false);
+      const msg = uiErrorMessage(caught);
+      setError(msg);
+      setLastSendError(msg);
+      setSendingState('error');
     }
-  }, [conversationId, draft, me, pending, replyingTo, sending, upsertMessage, fetchReadStatus]);
+  }, [conversationId, draft, me, pending, replyingTo, sendingState, upsertMessage, fetchReadStatus]);
+
+  const retrySend = useCallback(() => {
+    if (sendingState !== 'error') return;
+    void handleSend();
+  }, [sendingState, handleSend]);
+
+  const handleForwardSubmit = useCallback(async (targetId: string) => {
+    if (!forwardingMessageId) return;
+    try {
+      await forwardMessage(forwardingMessageId, targetId);
+      setForwardingMessageId(null);
+      setForwardTargetId(null);
+      setForwardConversations([]);
+    } catch (caught) {
+      setError(uiErrorMessage(caught));
+    }
+  }, [forwardingMessageId]);
 
   const handleFileSelect = useCallback((file: File | undefined | null) => {
     if (!file) return;
@@ -508,19 +567,39 @@ export function ChatWindow({
   const startEdit = useCallback((messageId: string, text: string) => {
     setEditingId(messageId);
     setEditingText(text);
-    setActionForId(null);
   }, []);
 
   const startReply = useCallback((message: DirectMessage) => {
     setReplyingTo(message);
-    setActionForId(null);
     textareaRef.current?.focus();
   }, []);
 
-  const requestAction = useCallback((messageId: string, action: 'reply' | 'edit' | 'delete' | 'react') => {
+  const [pinnedMessageIds, setPinnedMessageIds] = useState<Set<string>>(new Set());
+
+  const copyToClipboard = useCallback((text: string) => {
+    navigator.clipboard.writeText(text).catch(() => {
+      /* clipboard may be blocked; best-effort */
+    });
+  }, []);
+
+  const requestAction = useCallback((messageId: string, action: 'reply' | 'copy' | 'edit' | 'forward' | 'pin' | 'delete' | 'react' | 'contextmenu' | 'close') => {
+    if (action === 'contextmenu') {
+      setActionsMenuOpen((prev) => (prev === messageId ? null : messageId));
+      return;
+    }
+    if (action === 'close') {
+      setActionsMenuOpen(null);
+      return;
+    }
     if (action === 'reply') {
       const target = messages.find((m) => m.id === messageId);
       if (target) startReply(target);
+      return;
+    }
+    if (action === 'copy') {
+      const target = messages.find((m) => m.id === messageId);
+      if (target) copyToClipboard(target.body);
+      setActionsMenuOpen(null);
       return;
     }
     if (action === 'edit') {
@@ -528,12 +607,37 @@ export function ChatWindow({
       if (target) startEdit(target.id, target.body);
       return;
     }
+    if (action === 'forward') {
+      const target = messages.find((m) => m.id === messageId);
+      if (target) {
+        setForwardingMessageId(messageId);
+        void getConversations().then((convs) => {
+          setForwardConversations(convs.filter((c) => c.id !== conversationId));
+        });
+      }
+      setActionsMenuOpen(null);
+      return;
+    }
+    if (action === 'pin') {
+      void togglePinMessage(messageId)
+        .then(() => {
+          setPinnedMessageIds((prev) => {
+            const next = new Set(prev);
+            if (next.has(messageId)) next.delete(messageId);
+            else next.add(messageId);
+            return next;
+          });
+        })
+        .catch((caught) => setError(uiErrorMessage(caught)));
+      setActionsMenuOpen(null);
+      return;
+    }
     if (action === 'delete') {
       if (typeof window !== 'undefined' && window.confirm('Delete this message for everyone?')) {
         void deleteMessage(messageId)
           .then(() => {
             setMessages((prev) => prev.filter((m) => m.id !== messageId));
-            setActionForId(null);
+            setActionsMenuOpen(null);
             void fetchReadStatus();
           })
           .catch((caught) => setError(uiErrorMessage(caught)));
@@ -542,17 +646,14 @@ export function ChatWindow({
     }
     if (action === 'react') {
       setReactionsOpen((prev) => ({ ...prev, [messageId]: !prev[messageId] }));
+      setActionsMenuOpen(null);
       return;
     }
-  }, [messages, fetchReadStatus, startEdit, startReply]);
+  }, [messages, fetchReadStatus, startEdit, startReply, copyToClipboard, conversationId]);
 
-  const handleAction = useCallback((messageId: string, action: 'reply' | 'edit' | 'delete' | 'react') => {
+  const handleAction = useCallback((messageId: string, action: 'reply' | 'copy' | 'edit' | 'forward' | 'pin' | 'delete' | 'react' | 'contextmenu' | 'close') => {
     requestAction(messageId, action);
   }, [requestAction]);
-
-  const toggleActions = useCallback((messageId: string) => {
-    setActionForId((cur) => (cur === messageId ? null : messageId));
-  }, []);
 
   const saveEdit = useCallback(async () => {
     if (!editingId) return;
@@ -637,6 +738,10 @@ export function ChatWindow({
     if (!ready || !supabaseEnabled || !user) return;
     void Promise.resolve().then(() => loadMessages());
     void getStickers().then(setStickers).catch(() => {});
+    void updateLastSeen();
+    void getPinnedMessageIds(conversationId)
+      .then((ids) => setPinnedMessageIds(new Set(ids)))
+      .catch(() => {});
 
     const supabase = getSupabaseClient();
     if (!supabase) return;
@@ -661,7 +766,74 @@ export function ChatWindow({
         } catch { /* non-fatal */ }
       }
       upsertMessage(base);
+      if (document.visibilityState === 'visible') {
+        void markMessagesRead(conversationId);
+      }
       void fetchReadStatus();
+    };
+
+    const handleMessageUpdate = async (payload: { new: Record<string, unknown> }) => {
+      const row = payload.new;
+      const id = String(row.id);
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === id
+            ? {
+                ...m,
+                body: String(row.body ?? m.body),
+                editedAt: (row.edited_at as string | null) ?? m.editedAt,
+              }
+            : m
+        ),
+      );
+      void fetchReadStatus();
+    };
+
+    // No conversation_id filter: match the deleted primary key against loaded rows.
+    const handleMessageDelete = (payload: { old: Record<string, unknown> }) => {
+      const id = (payload.old as { id: string }).id;
+      if (!id) return;
+      setMessages((prev) => prev.filter((m) => m.id !== String(id)));
+      setReactionsOpen((prev) => { const p = { ...prev }; delete p[String(id)]; return p; });
+      setReactionsMap((prev) => { const p = new Map(prev); p.delete(String(id)); return p; });
+    };
+
+    const handleReactionInsert = async (payload: { new: Record<string, unknown> }) => {
+      const row = payload.new;
+      const messageId = String(row.message_id);
+      const userId = String(row.user_id);
+      const emoji = String(row.emoji);
+      const createdAt = String(row.created_at);
+      setReactionsMap((prev) => {
+        const p = new Map(prev);
+        const current = p.get(messageId) ?? [];
+        if (current.some((r) => r.userId === userId && r.emoji === emoji)) return p;
+        p.set(messageId, [...current, { messageId, userId, emoji, createdAt }]);
+        return p;
+      });
+    };
+
+    // No conversation_id filter: match the deleted primary key against loaded rows.
+    const handleReactionDelete = (payload: { old: Record<string, unknown> }) => {
+      const row = payload.old;
+      const messageId = String(row.message_id);
+      const userId = String(row.user_id);
+      const emoji = String(row.emoji);
+      setReactionsMap((prev) => {
+        const p = new Map(prev);
+        const current = p.get(messageId) ?? [];
+        p.set(
+          messageId,
+          current.filter((r) => !(r.userId === userId && r.emoji === emoji)),
+        );
+        return p;
+      });
+    };
+
+    const handleReadReceipt = async (payload: { new: Record<string, unknown> }) => {
+      const row = payload.new;
+      const messageId = String(row.message_id);
+      setReadMessageIds((prev) => new Set([...prev, messageId]));
     };
 
     channelRef.current = supabase
@@ -669,14 +841,20 @@ export function ChatWindow({
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'direct_messages', filter: `conversation_id=eq.${conversationId}` }, (payload) => {
         void handleInsert(payload as unknown as { new: Record<string, unknown> });
       })
-      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'direct_messages', filter: `conversation_id=eq.${conversationId}` }, (payload) => {
-        const id = (payload as unknown as { old: { id: string } }).old?.id;
-        if (id) {
-          setMessages((prev) => prev.filter((m) => m.id !== id));
-          setActionForId((cur) => (cur === id ? null : cur));
-          setReactionsOpen((prev) => { const p = { ...prev }; delete p[id]; return p; });
-          setReactionsMap((prev) => { const p = new Map(prev); p.delete(id); return p; });
-        }
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'direct_messages', filter: `conversation_id=eq.${conversationId}` }, (payload) => {
+        void handleMessageUpdate(payload as unknown as { new: Record<string, unknown> });
+      })
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'direct_messages' }, (payload) => {
+        void handleMessageDelete(payload as unknown as { old: Record<string, unknown> });
+      })
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'message_reactions' }, (payload) => {
+        void handleReactionInsert(payload as unknown as { new: Record<string, unknown> });
+      })
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'message_reactions' }, (payload) => {
+        void handleReactionDelete(payload as unknown as { old: Record<string, unknown> });
+      })
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'message_read_receipts' }, (payload) => {
+        void handleReadReceipt(payload as unknown as { new: Record<string, unknown> });
       })
       .on('broadcast', { event: 'typing' }, (payload: { payload: { userId: string } }) => {
         const userId = payload.payload?.userId;
@@ -698,7 +876,13 @@ export function ChatWindow({
         typingTimeoutRef.current.delete(userId);
         setTypingUsers((prev) => prev.filter((id) => id !== userId));
       })
-      .subscribe();
+      .subscribe(async (status) => {
+        if (status === 'SUBSCRIBED' && channelRef.current && user) {
+          await channelRef.current
+            .track({ user_id: user.id, online_at: new Date().toISOString() })
+            .catch(() => {});
+        }
+      });
 
     return () => {
       if (channelRef.current) {
@@ -708,6 +892,19 @@ export function ChatWindow({
     };
   }, [ready, supabaseEnabled, user, conversationId, loadMessages, upsertMessage, fetchReadStatus]);
 
+  // Mark messages read when the tab becomes visible again.
+  useEffect(() => {
+    if (!ready || !supabaseEnabled || !user) return;
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void markMessagesRead(conversationId);
+        void updateLastSeen();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange);
+  }, [ready, supabaseEnabled, user, conversationId]);
+
   useEffect(() => {
     if (atBottomRef.current && messages.length > 0) requestScrollToBottom();
   }, [messages.length, requestScrollToBottom]);
@@ -716,7 +913,9 @@ export function ChatWindow({
     const el = listRef.current;
     if (!el) return;
     const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+    const wasAtBottom = atBottomRef.current;
     atBottomRef.current = nearBottom;
+    if (nearBottom !== wasAtBottom) setAtBottom(nearBottom);
   }, []);
 
   const messageItems = useMemo<{
@@ -727,6 +926,8 @@ export function ChatWindow({
     status: MessageStatus;
     replyTo: DirectMessage | null;
     reactions: MessageReaction[];
+    actionsMenuOpen: boolean;
+    isPinned: boolean;
   }[]>(() => {
     const byId = new Map(messages.map((m) => [m.id, m]));
     return messages.map((msg, index) => {
@@ -741,9 +942,11 @@ export function ChatWindow({
         status,
         replyTo: msg.replyToId ? byId.get(msg.replyToId) ?? null : null,
         reactions: reactionsMap.get(msg.id) ?? [],
+        actionsMenuOpen: actionsMenuOpen === msg.id,
+        isPinned: pinnedMessageIds.has(msg.id),
       };
     });
-  }, [messages, me, reactionsMap, readMessageIds]);
+  }, [messages, me, reactionsMap, readMessageIds, actionsMenuOpen, pinnedMessageIds]);
 
   if (!ready) return null;
   if (!supabaseEnabled || !user) {
@@ -760,7 +963,7 @@ export function ChatWindow({
     );
   }
 
-  const canSend = sending || (!draft.trim() && !pending);
+  const canSend = sendingState === 'sending' || (!draft.trim() && !pending);
 
   const displayName = type === 'group' ? (groupInfo?.name ?? 'Group') : (partnerName ?? 'Contact');
   const displayAvatar = type === 'group' ? (groupInfo?.avatarUrl ?? partnerAvatarUrl ?? null) : (partnerAvatarUrl ?? null);
@@ -776,10 +979,11 @@ export function ChatWindow({
         type={type}
         partnerName={displayName}
         partnerAvatarUrl={displayAvatar}
+        partnerLastSeenAt={type === 'direct' ? partnerLastSeenAt : undefined}
         groupInfo={groupInfo}
         myUserId={me}
         typingUsers={typingUsers}
-        onBack={() => {}}
+        onBack={() => router.back()}
         onOpenGroupInfo={type === 'group' ? () => setGroupInfoPanelOpen(true) : undefined}
       />
 
@@ -824,54 +1028,113 @@ export function ChatWindow({
               </button>
             ) : null}
             {loadingOlder ? <p className="chat-loading">Loading older messages…</p> : null}
-            {messageItems.map((item) =>
-              editingId === item.msg.id ? (
-                <div className="chat-message sent" key={item.key}>
-                  <div className="message-bubble">
-                    <textarea
-                      className="compose-input edit-input"
-                      value={editingText}
-                      onChange={(e) => setEditingText(e.target.value)}
-                      onKeyDown={(e: KeyboardEvent<HTMLTextAreaElement>) => {
-                        if (e.key === 'Enter' && !e.shiftKey) {
-                          e.preventDefault();
-                          void saveEdit();
-                        }
-                        if (e.key === 'Escape') cancelEdit();
-                      }}
-                      autoFocus
-                    />
-                    <div className="edit-actions">
-                      <button type="button" className="btn btn-primary btn-sm" onClick={() => void saveEdit()}>Save</button>
-                      <button type="button" className="btn btn-ghost btn-sm" onClick={cancelEdit}>Cancel</button>
+            {messageItems.map((item, idx) => {
+              const prev = messageItems[idx - 1];
+              const isUnreadOwn = item.status === 'sent' && !readMessageIds.has(item.msg.id);
+              const prevWasReadOrMissing = !prev || prev.status !== 'sent' || readMessageIds.has(prev.msg.id);
+              const showUnreadDivider = isUnreadOwn && prevWasReadOrMissing;
+              return (
+                <>
+                  {showUnreadDivider && <UnreadDivider key={`unread-${item.key}`} />}
+                  {editingId === item.msg.id ? (
+                    <div className="chat-message sent" key={item.key}>
+                      <div className="message-bubble">
+                        <textarea
+                          className="compose-input edit-input"
+                          value={editingText}
+                          onChange={(e) => setEditingText(e.target.value)}
+                          onKeyDown={(e: KeyboardEvent<HTMLTextAreaElement>) => {
+                            if (e.key === 'Enter' && !e.shiftKey) {
+                              e.preventDefault();
+                              void saveEdit();
+                            }
+                            if (e.key === 'Escape') cancelEdit();
+                          }}
+                          autoFocus
+                        />
+                        <div className="edit-actions">
+                          <button type="button" className="btn btn-primary btn-sm" onClick={() => void saveEdit()}>Save</button>
+                          <button type="button" className="btn btn-ghost btn-sm" onClick={cancelEdit}>Cancel</button>
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                </div>
-              ) : (
-                <MessageItem
-                  key={item.key}
-                  msg={item.msg}
-                  partnerName={displayName}
-                  me={me}
-                  dayBreak={item.dayBreak}
-                  sameSender={item.sameSender}
-                  status={item.status}
-                  replyTo={item.replyTo}
-                  actionsOpen={actionForId === item.msg.id}
-                  onAction={handleAction}
-                  onToggleActions={toggleActions}
-                  onOpenImage={setLightboxUrl}
-                  reactions={item.reactions}
-                  onReactionToggle={(emoji) => handleReactionToggle(item.msg.id, emoji)}
-                  reactionsOpen={reactionsOpen}
-                  onToggleReactions={handleToggleReactions}
-                />
-              ),
-            )}
+                  ) : (
+                    <MessageItem
+                      key={item.key}
+                      msg={item.msg}
+                      partnerName={displayName}
+                      me={me}
+                      dayBreak={item.dayBreak}
+                      sameSender={item.sameSender}
+                      status={item.status}
+                      replyTo={item.replyTo}
+                      actionsMenuOpen={item.actionsMenuOpen}
+                      onAction={handleAction}
+                      onOpenImage={setLightboxUrl}
+                      reactions={item.reactions}
+                      onReactionToggle={(emoji) => handleReactionToggle(item.msg.id, emoji)}
+                      reactionsOpen={reactionsOpen}
+                      onToggleReactions={handleToggleReactions}
+                      isPinned={item.isPinned}
+                    />
+                  )}
+                </>
+              );
+            })}
             <div style={{ height: 1 }} />
           </>
         )}
       </div>
+      <JumpToBottom
+        atBottom={atBottom}
+        onJump={scrollToBottom}
+        visible={messages.length > 0 && !atBottom}
+      />
+
+      {forwardingMessageId && (
+        <div className="lightbox" role="dialog" aria-modal="true" aria-label="Forward message" onClick={() => {
+          setForwardingMessageId(null);
+          setForwardTargetId(null);
+          setForwardConversations([]);
+        }}>
+          <div className="forward-panel" onClick={(e) => e.stopPropagation()}>
+            <h3>Forward to</h3>
+            <select
+              className="input input-sm"
+              value={forwardTargetId ?? ''}
+              onChange={(e) => setForwardTargetId(e.target.value)}
+            >
+              <option value="">Choose a conversation</option>
+              {forwardConversations.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.partnerName ?? c.groupInfo?.name ?? c.id.slice(0, 8)}
+                </option>
+              ))}
+            </select>
+            <div className="forward-actions">
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={!forwardTargetId}
+                onClick={() => forwardTargetId && void handleForwardSubmit(forwardTargetId)}
+              >
+                Forward
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => {
+                  setForwardingMessageId(null);
+                  setForwardTargetId(null);
+                  setForwardConversations([]);
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {lightboxUrl ? (
         <div className="lightbox" role="dialog" aria-modal="true" aria-label="Image preview" onClick={() => setLightboxUrl(null)}>
@@ -941,7 +1204,7 @@ export function ChatWindow({
               }
             }}
             onPaste={handlePaste}
-            disabled={sending}
+            disabled={sendingState === 'sending'}
             rows={1}
             autoComplete="off"
             spellCheck={false}
@@ -950,7 +1213,16 @@ export function ChatWindow({
             <Send size={18} aria-hidden="true" />
           </button>
         </div>
-        {sending ? <span className="compose-status">Sending…</span> : null}
+        {sendingState === 'sending' ? (
+          <span className="compose-status">Sending…</span>
+        ) : sendingState === 'sent' ? (
+          <span className="compose-status compose-status-sent">Sent</span>
+        ) : sendingState === 'error' && lastSendError ? (
+          <div className="compose-status compose-status-error">
+            <span>{lastSendError}</span>
+            <button type="button" className="btn btn-sm compose-retry" onClick={retrySend}>Retry</button>
+          </div>
+        ) : null}
       </form>
 
       {stickerPickerOpen && (

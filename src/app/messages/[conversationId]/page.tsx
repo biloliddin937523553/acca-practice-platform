@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { LoadingState } from '@/components/LoadingState';
@@ -17,6 +16,8 @@ export default function ConversationPage() {
   const { ready, supabaseEnabled, user } = useProgress();
   const [partnerName, setPartnerName] = useState<string | null>(null);
   const [partnerAvatarUrl, setPartnerAvatarUrl] = useState<string | null>(null);
+  const [partnerId, setPartnerId] = useState<string | null>(null);
+  const [partnerLastSeenAt, setPartnerLastSeenAt] = useState<string | null>(null);
   const [conversationType, setConversationType] = useState<'direct' | 'group'>('direct');
   const [groupInfo, setGroupInfo] = useState<GroupInfo | null>(null);
   const [typeLoaded, setTypeLoaded] = useState(false);
@@ -37,9 +38,11 @@ export default function ConversationPage() {
       }
 
       try {
-        const partner = await getConversationPartner(conversationId, user.id);
+        const partner = await getConversationPartner(conversationId);
         if (partner?.name) setPartnerName(partner.name);
         setPartnerAvatarUrl(partner?.avatarUrl ?? null);
+        setPartnerId(partner?.userId ?? null);
+        setPartnerLastSeenAt(partner?.lastSeenAt ?? null);
         setConversationType('direct');
         setTypeLoaded(true);
       } catch {
@@ -71,18 +74,13 @@ export default function ConversationPage() {
 
   return (
     <div className="messages-main-content">
-      <div className="page-head">
-        <div>
-          <Link href="/messages" className="chat-back-link">
-            <span>Back to messages</span>
-          </Link>
-        </div>
-      </div>
       <ChatWindow
         conversationId={conversationId ?? ''}
         type={conversationType}
         partnerName={partnerName ?? 'Contact'}
         partnerAvatarUrl={partnerAvatarUrl}
+        partnerId={partnerId ?? ''}
+        partnerLastSeenAt={partnerLastSeenAt}
         groupInfo={groupInfo}
         myUserId={user.id}
       />
