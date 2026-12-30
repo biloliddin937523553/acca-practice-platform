@@ -703,19 +703,19 @@ code {
 
 .banner-info {
   background: var(--primary-soft);
-  border-color: #c7e2dc;
-  color: #174c46;
+  border-color: color-mix(in srgb, var(--primary) 45%, #ffffff);
+  color: var(--primary-strong);
 }
 
 .banner-error {
   background: var(--danger-soft);
-  border-color: #f1c9c9;
+  border-color: color-mix(in srgb, var(--danger) 45%, #ffffff);
   color: var(--danger-ink);
 }
 
 .banner-success {
   background: var(--success-soft);
-  border-color: #bfe4d0;
+  border-color: color-mix(in srgb, var(--success) 45%, #ffffff);
   color: var(--success-ink);
 }
 
@@ -4986,10 +4986,10 @@ code {
 }
 
 .class-rules-card {
-  padding: 20px;
-  margin-bottom: 20px;
-  background: #fdf9f0;
-  border-color: #eadfc9;
+  padding: var(--space-5);
+  margin-bottom: var(--space-5);
+  background: var(--amber-soft);
+  border-color: color-mix(in srgb, var(--amber) 45%, #ffffff);
 }
 
 .class-rules-head {
@@ -5530,7 +5530,7 @@ code {
   height: 100%;
   display: flex;
   flex-direction: column;
-  background: #f4f2ec;
+  background: var(--bg-deep);
   overflow: hidden;
 }
 
@@ -5538,7 +5538,7 @@ code {
   height: 100%;
   display: flex;
   flex-direction: column;
-  background: #f4f2ec;
+  background: var(--bg-deep);
   overflow: hidden;
 }
 
@@ -5597,7 +5597,7 @@ code {
   height: 100%;
   display: flex;
   flex-direction: column;
-  background: #f4f2ec;
+  background: var(--bg-deep);
 }
 
 .conversation-page .page-head {
@@ -6569,7 +6569,7 @@ code {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  background: #f4f2ec;
+  background: var(--bg-deep);
   overflow: hidden;
 }
 
@@ -6680,7 +6680,7 @@ code {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  background: #f4f2ec;
+  background: var(--bg-deep);
   scroll-behavior: smooth;
 }
 
