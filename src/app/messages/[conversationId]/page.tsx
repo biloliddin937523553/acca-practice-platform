@@ -39,7 +39,7 @@ export default function ConversationPage() {
       }
 
       try {
-        const partner = await getConversationPartner(conversationId, user.id);
+        const partner = await getConversationPartner(conversationId);
         if (partner?.name) setPartnerName(partner.name);
         setPartnerAvatarUrl(partner?.avatarUrl ?? null);
         setPartnerId(partner?.userId ?? null);

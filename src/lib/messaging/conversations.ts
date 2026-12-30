@@ -16,7 +16,6 @@ export async function getOrCreateConversation(otherUserId: string): Promise<stri
 /** Fetches the partner (name + avatar + last seen) for a direct conversation. Uses a security-definer RPC to avoid RLS recursion. */
 export async function getConversationPartner(
   conversationId: string,
-  currentUserId: string,
 ): Promise<{
   userId: string | null;
   name: string | null;
@@ -26,7 +25,6 @@ export async function getConversationPartner(
   const client = requireSupabase();
   const { data, error } = await client.rpc('get_conversation_partner', {
     p_conversation_id: conversationId,
-    p_current_user_id: currentUserId,
   });
   if (error) throw error;
   const row = (data ?? [])[0];

@@ -1566,10 +1566,10 @@ $$;
 
 -- Get the partner (other participant) of a direct conversation.
 -- Security definer: bypasses RLS to avoid recursion on conversation_participants.
-create or replace function public.get_conversation_partner(
-  p_conversation_id uuid,
-  p_current_user_id uuid
-)
+-- Only callable by authenticated users who are participants in the conversation.
+drop function if exists public.get_conversation_partner(uuid, uuid);
+
+create or replace function public.get_conversation_partner(p_conversation_id uuid)
 returns table (
   user_id uuid,
   display_name text,
@@ -1580,13 +1580,26 @@ language plpgsql
 security definer
 set search_path = ''
 as $$
+declare
+  v_me uuid := auth.uid();
 begin
+  if v_me is null then
+    raise exception 'You must be signed in.';
+  end if;
+
+  if not exists (
+    select 1 from public.conversation_participants
+    where conversation_id = p_conversation_id and user_id = v_me
+  ) then
+    raise exception 'You are not a participant in this conversation.';
+  end if;
+
   return query
   select p.user_id, pr.display_name, pr.avatar_url, pr.last_seen_at
   from public.conversation_participants p
   join public.profiles pr on pr.id = p.user_id
   where p.conversation_id = p_conversation_id
-    and p.user_id <> p_current_user_id;
+    and p.user_id <> v_me;
 end;
 $$;
 
@@ -1678,6 +1691,16 @@ begin
     where id = p_reply_to_id and conversation_id = p_conversation_id
   ) then
     raise exception 'Reply target is not in this conversation.';
+  end if;
+
+  -- If attaching, the attachment must belong to this conversation and sender.
+  if p_attachment_id is not null and not exists (
+    select 1 from public.message_attachments
+    where id = p_attachment_id
+      and conversation_id = p_conversation_id
+      and sender_id = v_me
+  ) then
+    raise exception 'Attachment does not belong to this conversation.';
   end if;
 
   insert into public.direct_messages (conversation_id, sender_id, body, attachment_id, reply_to_id)
@@ -2172,7 +2195,6 @@ create policy "avatars_insert_authenticated"
 -- ---------------------------------------------------------------------------
 
 revoke all on function public.get_or_create_conversation(uuid) from public, anon, authenticated;
-revoke all on function public.get_conversation_list() from public, anon, authenticated;
 revoke all on function public.send_message(uuid, text, uuid, uuid) from public, anon, authenticated;
 revoke all on function public.edit_message(uuid, text) from public, anon, authenticated;
 revoke all on function public.delete_message(uuid) from public, anon, authenticated;
@@ -2182,8 +2204,7 @@ revoke all on function public.create_message_attachment(uuid, text, text, text, 
 revoke all on function public.get_user_directory() from public, anon, authenticated;
 
 grant execute on function public.get_or_create_conversation(uuid) to authenticated;
-grant execute on function public.get_conversation_list() to authenticated;
-grant execute on function public.get_conversation_partner(uuid, uuid) to authenticated;
+grant execute on function public.get_conversation_partner(uuid) to authenticated;
 grant execute on function public.send_message(uuid, text, uuid, uuid) to authenticated;
 grant execute on function public.edit_message(uuid, text) to authenticated;
 grant execute on function public.delete_message(uuid) to authenticated;
@@ -3441,7 +3462,12 @@ begin
     insert into public.message_attachments (conversation_id, sender_id, storage_path, file_name, mime_type, file_size, created_at)
     select p_target_conversation_id, v_me, ma.storage_path, ma.file_name, ma.mime_type, ma.file_size, now()
     from public.message_attachments ma
-    where ma.id = v_attachment_id;
+    where ma.id = v_attachment_id
+    returning id into v_attachment_id;
+
+    update public.direct_messages
+    set attachment_id = v_attachment_id
+    where id = v_msg_id;
   end if;
 
   insert into public.message_read_receipts (message_id, user_id)
