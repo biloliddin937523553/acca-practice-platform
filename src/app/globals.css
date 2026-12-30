@@ -8042,3 +8042,5 @@ code {
   z-index: 61;
   width: min(900px, 100%);
 }
+.dark .mobile-topbar { background: var(--color-surface); border-bottom-color: var(--color-border); }
+.bottom-nav button { font-size: 0.625rem; font-weight: 600; }
