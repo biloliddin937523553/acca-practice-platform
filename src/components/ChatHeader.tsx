@@ -15,7 +15,6 @@ interface ChatHeaderProps {
   type: 'direct' | 'group';
   partnerName: string | null;
   partnerAvatarUrl: string | null;
-  partnerIsOnline?: boolean;
   partnerLastSeenAt?: string | null;
   groupInfo: GroupInfo | null;
   myUserId: string;
@@ -28,7 +27,6 @@ export function ChatHeader({
   type,
   partnerName,
   partnerAvatarUrl,
-  partnerIsOnline,
   partnerLastSeenAt,
   groupInfo,
   myUserId,
@@ -74,11 +72,6 @@ export function ChatHeader({
             <Clock size={14} aria-hidden="true" />
             {otherTyping.map(() => partnerName).join(', ')}{' '}
             {otherTyping.length === 1 ? 'is typing…' : 'are typing…'}
-          </span>
-        ) : partnerIsOnline ? (
-          <span className="chat-partner-status online">
-            <Circle size={10} fill="currentColor" aria-hidden="true" />
-            Online
           </span>
         ) : partnerLastSeenAt ? (
           <span className="chat-partner-status offline">

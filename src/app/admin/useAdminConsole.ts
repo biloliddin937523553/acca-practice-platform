@@ -9,7 +9,7 @@ import { logAdminAction } from '@/lib/adminAudit';
 import { sendPasswordResetEmail } from '@/lib/adminPasswordReset';
 import { useProgress } from '@/components/ProgressProvider';
 import { useConfirm } from './useConfirm';
-import { mapAccount, escapeLike, MESSAGE_PAGE_SIZE, accountNote } from './useAdminConsole/queries';
+import { mapAccount, escapeLike, MESSAGE_PAGE_SIZE } from './useAdminConsole/queries';
 import {
   getAdminDirectMessages,
   adminEditDirectMessage,
@@ -982,8 +982,6 @@ export function useAdminConsole() {
     },
     [],
   );
-
-  const banAccount = setBan;
 
   const banAccount = setBan;
 

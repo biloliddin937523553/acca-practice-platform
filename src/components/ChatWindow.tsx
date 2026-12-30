@@ -298,7 +298,6 @@ export function ChatWindow({
   const [forwardingMessageId, setForwardingMessageId] = useState<string | null>(null);
   const [forwardTargetId, setForwardTargetId] = useState<string | null>(null);
   const [forwardConversations, setForwardConversations] = useState<Conversation[]>([]);
-  const [partnerIsOnline, setPartnerIsOnline] = useState(false);
 
   const listRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -307,10 +306,8 @@ export function ChatWindow({
   const scrollRequestRef = useRef(false);
   const dragDepthRef = useRef(0);
   const channelRef = useRef<ReturnType<NonNullable<ReturnType<typeof getSupabaseClient>>['channel']> | null>(null);
-  const presenceChannelRef = useRef<ReturnType<NonNullable<ReturnType<typeof getSupabaseClient>>['channel']> | null>(null);
   const typingTimeoutRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const restoreScrollRef = useRef<{ top: number; height: number } | null>(null);
-  const partnerIdRef = useRef(partnerId);
 
   const me = user?.id ?? '';
 
@@ -876,14 +873,6 @@ export function ChatWindow({
         typingTimeoutRef.current.delete(userId);
         setTypingUsers((prev) => prev.filter((id) => id !== userId));
       })
-      .on('presence', { event: 'sync' }, () => {
-        if (!channelRef.current || !partnerIdRef.current) return;
-        const state = channelRef.current.presenceState();
-        const ids = new Set<string>(
-          Object.values(state).flat().map((p) => String((p as { user_id?: unknown }).user_id)),
-        );
-        setPartnerIsOnline(ids.has(partnerIdRef.current));
-      })
       .subscribe(async (status) => {
         if (status === 'SUBSCRIBED' && channelRef.current && user) {
           await channelRef.current
@@ -912,39 +901,6 @@ export function ChatWindow({
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => document.removeEventListener('visibilitychange', onVisibilityChange);
   }, [ready, supabaseEnabled, user, conversationId]);
-
-  // Global presence: track online status whenever the app is open, so partners
-  // see each other online even when not in the same conversation channel.
-  useEffect(() => {
-    if (!ready || !supabaseEnabled || !user) return;
-    const supabase = getSupabaseClient();
-    if (!supabase) return;
-
-    presenceChannelRef.current = supabase.channel('presence:app');
-    presenceChannelRef.current
-      .on('presence', { event: 'sync' }, () => {
-        if (!presenceChannelRef.current || !partnerIdRef.current) return;
-        const state = presenceChannelRef.current.presenceState();
-        const ids = new Set<string>(
-          Object.values(state).flat().map((p) => String((p as { user_id?: unknown }).user_id)),
-        );
-        setPartnerIsOnline(ids.has(partnerIdRef.current));
-      })
-      .subscribe(async (status) => {
-        if (status === 'SUBSCRIBED' && presenceChannelRef.current) {
-          await presenceChannelRef.current
-            .track({ user_id: user.id, online_at: new Date().toISOString() })
-            .catch(() => {});
-        }
-      });
-
-    return () => {
-      if (presenceChannelRef.current) {
-        supabase.removeChannel(presenceChannelRef.current);
-        presenceChannelRef.current = null;
-      }
-    };
-  }, [ready, supabaseEnabled, user]);
 
   useEffect(() => {
     if (atBottomRef.current && messages.length > 0) requestScrollToBottom();
@@ -1020,7 +976,6 @@ export function ChatWindow({
         type={type}
         partnerName={displayName}
         partnerAvatarUrl={displayAvatar}
-        partnerIsOnline={type === 'direct' ? partnerIsOnline : undefined}
         partnerLastSeenAt={type === 'direct' ? partnerLastSeenAt : undefined}
         groupInfo={groupInfo}
         myUserId={me}

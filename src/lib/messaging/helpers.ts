@@ -32,10 +32,7 @@ export function mapDirectoryRows(
     .filter((p) => p.id !== currentUserId && p.banned !== true)
     .map((p) => ({
       id: String(p.id),
-      displayName:
-        (p.display_name as string | null)?.trim() ||
-        (p.email as string | null)?.split('@')[0] ||
-        'Student',
+      displayName: (p.display_name as string | null)?.trim() || 'Student',
       email: (p.email as string | null) ?? null,
       avatarUrl: (p.avatar_url as string | null) ?? null,
       role: (p.role as string | null) ?? null,

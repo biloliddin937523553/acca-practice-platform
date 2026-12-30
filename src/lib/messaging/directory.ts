@@ -15,10 +15,10 @@ export async function getUserDirectory(currentUserId: string): Promise<ChatUser[
     return mapDirectoryRows(data as Array<Record<string, unknown>>, currentUserId);
   }
 
-  // Fallback for projects that predate the RPC: read profiles directly.
+  // Fallback for projects that predate the RPC: read public profile columns only.
   const { data: profiles, error: selectError } = await client
     .from('profiles')
-    .select('id, display_name, email, avatar_url, role, banned, created_at')
+    .select('id, display_name, avatar_url, role, banned, created_at')
     .order('display_name', { ascending: true });
 
   if (selectError) throw selectError;
@@ -33,12 +33,14 @@ export async function getMyProfile(): Promise<ProfileRow | null> {
 
   const { data, error } = await client
     .from('profiles')
-    .select('id, display_name, email, avatar_url, role, banned, ban_reason, created_at')
+    .select('id, display_name, avatar_url, role, banned, ban_reason, created_at')
     .eq('id', user.id)
     .maybeSingle();
 
   if (error) throw error;
-  return (data ?? null) as ProfileRow | null;
+  if (!data) return null;
+  // Email is private in profiles; the signed-in user's own email comes from auth.
+  return { ...(data as ProfileRow), email: user.email ?? null };
 }
 
 /** Updates the current user's profile avatar URL. */

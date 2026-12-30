@@ -1600,11 +1600,11 @@ begin
   end if;
 
   return query
-  select p.user_id, pr.display_name, pr.avatar_url, pr.last_seen_at
-  from public.conversation_participants p
-  join public.profiles pr on pr.id = p.user_id
-  where p.conversation_id = p_conversation_id
-    and p.user_id <> v_me;
+  select cp.user_id, pr.display_name, pr.avatar_url, pr.last_seen_at
+  from public.conversation_participants cp
+  join public.profiles pr on pr.id = cp.user_id
+  where cp.conversation_id = p_conversation_id
+    and cp.user_id <> v_me;
 end;
 $$;
 
@@ -1882,6 +1882,11 @@ begin
     raise exception 'You are not a participant in this conversation.';
   end if;
 
+  -- Only allow paths under conversations/<conversation_id>/ that the caller uploaded.
+  if p_storage_path !~ ('^conversations/' || p_conversation_id::text || '/') then
+    raise exception 'Attachment path must be under conversations/<conversation id>/.';
+  end if;
+
   insert into public.message_attachments (conversation_id, sender_id, storage_path, file_name, mime_type, file_size)
   values (p_conversation_id, v_me, p_storage_path, p_file_name, p_mime_type, p_file_size)
   returning id into v_attach_id;
@@ -1954,7 +1959,6 @@ grant insert on table public.direct_messages to authenticated;
 grant update (body, attachment_id, edited_at) on table public.direct_messages to authenticated;
 
 grant select on table public.message_attachments to authenticated;
-grant insert on table public.message_attachments to authenticated;
 
 grant select on table public.message_read_receipts to authenticated;
 grant insert on table public.message_read_receipts to authenticated;
