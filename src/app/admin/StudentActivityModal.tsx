@@ -21,6 +21,12 @@ interface SavedAttempt {
   durationSeconds: number;
 }
 
+interface SyllabusAreaAccuracy {
+  area: string;
+  correct: number;
+  total: number;
+}
+
 interface StudentActivityModalProps {
   account: AdminAccount | null;
   open: boolean;
@@ -122,6 +128,33 @@ export function StudentActivityModal({ account, open, onClose }: StudentActivity
   const selected = attempts.find((attempt) => attempt.id === selectedAttemptId);
   const paper = selected ? getPaperById(selected.paperId) : null;
 
+  // Build accuracy by syllabus area (A, B, C, ...) from answers.
+  const areaAccuracies: SyllabusAreaAccuracy[] = (() => {
+    const questionToArea = new Map<string, string>();
+    if (paper) {
+      for (const topic of paper.topics) {
+        if (!topic.area) continue;
+        for (const q of paper.questions) {
+          if (q.topicId === topic.id) questionToArea.set(q.id, topic.area);
+        }
+      }
+    }
+    const byArea = new Map<string, { correct: number; total: number }>();
+    for (const answer of answers) {
+      const area = questionToArea.get(answer.questionId);
+      if (!area) continue;
+      const entry = byArea.get(area) ?? { correct: 0, total: 0 };
+      entry.total += 1;
+      if (answer.isCorrect) entry.correct += 1;
+      byArea.set(area, entry);
+    }
+    return [...byArea.entries()].map(([area, entry]) => ({
+      area,
+      correct: entry.correct,
+      total: entry.total,
+    }));
+  })();
+
   const close = () => {
     setSelectedAttemptId(null);
     setAnswers([]);
@@ -192,6 +225,21 @@ export function StudentActivityModal({ account, open, onClose }: StudentActivity
               </>
             )}
           </div>
+
+          {areaAccuracies.length > 0 && (
+            <div style={{ marginBottom: 12 }}>
+              <p style={{ margin: 0, fontSize: '0.82rem', fontWeight: 700, color: 'var(--ink-soft)', marginBottom: 8 }}>
+                Accuracy by syllabus area
+              </p>
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                {areaAccuracies.map((entry) => (
+                  <span key={entry.area} className="chip chip-soft">
+                    Area {entry.area}: {entry.correct} / {entry.total} ({percent(entry.correct, entry.total)}%)
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="admin-activity-grid">
             <aside className="admin-attempt-list">

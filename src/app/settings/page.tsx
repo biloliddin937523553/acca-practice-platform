@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import Image from 'next/image';
-import { useCallback, useState } from 'react';
+import { useCallback, useSyncExternalStore, useState } from 'react';
 import { ArrowLeft, CheckCircle2, Image as ImageIcon, Sun, Moon, Monitor, Upload } from 'lucide-react';
 import { LoadingState } from '@/components/LoadingState';
 import { useProgress } from '@/components/ProgressProvider';
@@ -12,11 +12,22 @@ type Theme = 'light' | 'dark' | 'system';
 
 const THEME_KEY = 'reconcile-theme';
 
-function getSavedTheme(): Theme {
+const themeListeners = new Set<() => void>();
+
+function subscribeToTheme(callback: () => void): () => void {
+  themeListeners.add(callback);
+  return () => themeListeners.delete(callback);
+}
+
+function readSavedTheme(): Theme {
   if (typeof localStorage === 'undefined') return 'system';
   const saved = localStorage.getItem(THEME_KEY) as Theme | null;
   if (saved && ['light', 'dark', 'system'].includes(saved)) return saved;
   return 'system';
+}
+
+function notifyThemeListeners() {
+  for (const listener of themeListeners) listener();
 }
 
 export default function SettingsPage() {
@@ -32,16 +43,16 @@ export default function SettingsPage() {
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [theme, setTheme] = useState<Theme>(getSavedTheme);
+  const theme = useSyncExternalStore(subscribeToTheme, readSavedTheme, () => 'system');
 
   // Persist theme changes
   const saveTheme = useCallback(
     (next: Theme) => {
-      setTheme(next);
       localStorage.setItem(THEME_KEY, next);
       window.dispatchEvent(
         new CustomEvent('reconcile-theme-change', { detail: next })
       );
+      notifyThemeListeners();
     },
     []
   );

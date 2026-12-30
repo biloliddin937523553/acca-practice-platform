@@ -78,6 +78,7 @@ export function useAdminConsole() {
 
   const [accountQuery, setAccountQuery] = useState('');
   const [accountSort, setAccountSort] = useState<AccountSort>('newest');
+  const [accountStatusFilter, setAccountStatusFilter] = useState<'all' | 'active' | 'banned'>('all');
 
   const [messageSearchInput, setMessageSearchInput] = useState('');
   const [messageSearch, setMessageSearch] = useState('');
@@ -157,7 +158,13 @@ const [statsLoading, setStatsLoading] = useState(false);
       const email = (account.email ?? '').toLowerCase();
       return name.includes(query) || email.includes(query);
     });
-    return [...list].sort((a, b) => {
+    // Apply banned/active filter
+    const filtered = accountStatusFilter === 'all'
+      ? list
+      : accountStatusFilter === 'banned'
+        ? list.filter((a) => Boolean(a.banned))
+        : list.filter((a) => !Boolean(a.banned));
+    return [...filtered].sort((a, b) => {
       const nameA = (a.display_name ?? 'Student').localeCompare(b.display_name ?? 'Student');
       if (accountSort === 'name') return nameA;
       if (accountSort === 'activity') {
@@ -174,7 +181,7 @@ const [statsLoading, setStatsLoading] = useState(false);
       const timeB = b.created_at ? new Date(b.created_at).getTime() : 0;
       return Number.isNaN(timeA) ? 0 : Number.isNaN(timeB) ? 0 : timeB - timeA;
     });
-  }, [accountQuery, accountSort, accounts]);
+  }, [accountQuery, accountSort, accountStatusFilter, accounts]);
 
   const clearMessages = useCallback(() => {
     setActionError(null);
@@ -1227,6 +1234,8 @@ const [statsLoading, setStatsLoading] = useState(false);
     setAccountSort,
     accountQuery,
     setAccountQuery,
+    accountStatusFilter,
+    setAccountStatusFilter,
     clearMessages,
     runAdminAction,
     accountNote,

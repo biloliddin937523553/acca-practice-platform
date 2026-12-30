@@ -14,7 +14,9 @@ import {
   Clock,
   FileText,
   KeyRound,
+  LayoutGrid,
   MessageCircle,
+  MessageSquare,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
@@ -113,6 +115,8 @@ export default function AdminPage() {
     setAccountSort,
     accountQuery,
     setAccountQuery,
+    accountStatusFilter,
+    setAccountStatusFilter,
     accountNote,
     formatDateTime,
     confirmDialog,
@@ -130,6 +134,7 @@ export default function AdminPage() {
   const [selectedAccountIds, setSelectedAccountIds] = useState<Set<string>>(new Set());
   const [notesOpen, setNotesOpen] = useState(false);
   const [notesAccount, setNotesAccount] = useState<AdminAccount | null>(null);
+  const [activeTab, setActiveTab] = useState<'students' | 'classes' | 'messages' | 'reports' | 'audit'>('students');
 
   const openActivity = useCallback((account: AdminAccount) => {
     setActivityAccount(account);
@@ -528,34 +533,47 @@ export default function AdminPage() {
         </div>
       </div>
 
-      <nav className="admin-jump-nav" aria-label="Admin sections">
-        <a href="#admin-accounts" className="admin-jump-link admin-jump-link--active" aria-current="page">
-          Accounts
-        </a>
-        <a href="#admin-groups" className="admin-jump-link">
-          Groups
-        </a>
-        <a href="#admin-messages" className="admin-jump-link">
+      <nav className="admin-tabs" aria-label="Admin sections">
+        <button
+          type="button"
+          className={`admin-tab${activeTab === 'students' ? ' admin-tab--active' : ''}`}
+          onClick={() => setActiveTab('students')}
+        >
+          <Users size={14} aria-hidden="true" />
+          Students
+        </button>
+        <button
+          type="button"
+          className={`admin-tab${activeTab === 'classes' ? ' admin-tab--active' : ''}`}
+          onClick={() => setActiveTab('classes')}
+        >
+          <LayoutGrid size={14} aria-hidden="true" />
+          Classes
+        </button>
+        <button
+          type="button"
+          className={`admin-tab${activeTab === 'messages' ? ' admin-tab--active' : ''}`}
+          onClick={() => setActiveTab('messages')}
+        >
+          <MessageSquare size={14} aria-hidden="true" />
           Messages
-        </a>
-        <a href="#admin-direct-messages" className="admin-jump-link">
-          Direct messages
-        </a>
-        <a href="#admin-message-reports" className="admin-jump-link">
-          Message reports
-        </a>
-        <a href="#admin-banned" className="admin-jump-link">
-          Banned ({bannedCount})
-        </a>
-        <a href="#admin-books" className="admin-jump-link">
-          Study books
-        </a>
-        <a href="#admin-rules" className="admin-jump-link">
-          Class rules
-        </a>
-        <a href="#admin-audit" className="admin-jump-link">
+        </button>
+        <button
+          type="button"
+          className={`admin-tab${activeTab === 'reports' ? ' admin-tab--active' : ''}`}
+          onClick={() => setActiveTab('reports')}
+        >
+          <FileText size={14} aria-hidden="true" />
+          Reports
+        </button>
+        <button
+          type="button"
+          className={`admin-tab${activeTab === 'audit' ? ' admin-tab--active' : ''}`}
+          onClick={() => setActiveTab('audit')}
+        >
+          <ShieldAlert size={14} aria-hidden="true" />
           Audit log
-        </a>
+        </button>
       </nav>
 
       {loading ? (
@@ -564,11 +582,12 @@ export default function AdminPage() {
         </div>
       ) : (
         <>
-          <section
-            className="card admin-section admin-section-anchor"
-            id="admin-accounts"
-            aria-label="All accounts"
-          >
+          {activeTab === 'students' && (
+            <section
+              className="card admin-section admin-section-anchor"
+              id="admin-accounts"
+              aria-label="All accounts"
+            >
             <div className="admin-section-head" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
               <div style={{ minWidth: 0 }}>
                 <h2>All accounts</h2>
@@ -617,6 +636,17 @@ export default function AdminPage() {
                 <option value="name">Name (A-Z)</option>
                 <option value="activity">Last activity</option>
               </select>
+              <label htmlFor="admin-account-status">Status</label>
+              <select
+                id="admin-account-status"
+                className="input admin-select"
+                value={accountStatusFilter}
+                onChange={(event) => setAccountStatusFilter(event.target.value as 'all' | 'active' | 'banned')}
+              >
+                <option value="all">All accounts</option>
+                <option value="active">Active only</option>
+                <option value="banned">Banned only</option>
+              </select>
               {accountQuery ? (
                 <button
                   type="button"
@@ -662,7 +692,9 @@ export default function AdminPage() {
               </ul>
             )}
           </section>
-
+          )}
+          
+          {activeTab === 'classes' && (
           <section className="card admin-section admin-section-anchor" id="admin-groups" aria-label="Class groups">
             <div className="admin-section-head" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
               <div style={{ minWidth: 0 }}>
@@ -821,7 +853,10 @@ export default function AdminPage() {
               </div>
             )}
           </section>
-
+          )}
+          
+          {activeTab === 'messages' && (
+          <>
           <MessagesSection
             messages={messages}
             messagesTotal={messagesTotal}
@@ -843,7 +878,7 @@ export default function AdminPage() {
             refreshing={refreshing}
             loading={messageLoading}
           />
-
+          
           <AdminDirectMessagesSection
             messages={directMessages}
             loading={dmLoading}
@@ -854,14 +889,19 @@ export default function AdminPage() {
             setPage={setDmPage}
             deleteDirectMessage={deleteDirectMessage}
           />
-
+          </>
+)}
+          
+          {activeTab === 'reports' && (
           <AdminMessageReportsSection
             reports={reports}
             loading={reportsLoading}
             error={reportsError}
             resolveReport={resolveReport}
           />
-
+)}
+          
+          {activeTab === 'students' && (
           <section className="card admin-section admin-section-anchor" id="admin-banned" aria-label="Banned users">
             <div className="admin-section-head" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
               <div style={{ minWidth: 0 }}>
@@ -907,7 +947,9 @@ export default function AdminPage() {
               </ul>
             )}
           </section>
-
+          )}
+          
+          {activeTab === 'classes' && (
           <section className="card admin-section admin-section-anchor" id="admin-books" aria-label="Study books">
             <div className="admin-section-head" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
               <div style={{ minWidth: 0 }}>
@@ -931,7 +973,9 @@ export default function AdminPage() {
               <StudyBookManager paper="bpp-tx" />
             </div>
           </section>
-
+          )}
+          
+          {activeTab === 'classes' && (
           <section className="card admin-section admin-section-anchor" id="admin-rules" aria-label="Class rules">
             <div className="admin-section-head" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
               <div style={{ minWidth: 0 }}>
@@ -972,7 +1016,9 @@ export default function AdminPage() {
               </button>
             </div>
           </section>
-
+          )}
+          
+          {activeTab === 'audit' && (
           <AuditLogSection
             entries={auditEntries}
             loading={auditLoading}
@@ -981,7 +1027,8 @@ export default function AdminPage() {
             loadAll={loadAll}
             refreshing={refreshing}
           />
-
+)}
+          
           <StudentActivityModal
             account={activityAccount}
             open={activityAccount !== null}

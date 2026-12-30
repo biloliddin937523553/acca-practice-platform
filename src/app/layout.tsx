@@ -25,6 +25,30 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
+      <script
+        id="theme-init"
+        dangerouslySetInnerHTML={{
+          __html: `
+            (function(){
+              var key = 'reconcile-theme';
+              var saved = localStorage.getItem(key);
+              var theme = saved === 'light' || saved === 'dark' || saved === 'system' ? saved : 'system';
+              var root = document.documentElement;
+              var isDark;
+              if (theme === 'dark') {
+                isDark = true;
+              } else if (theme === 'light') {
+                isDark = false;
+              } else {
+                isDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+              }
+              if (isDark) {
+                root.classList.add('dark');
+              }
+            })();
+          `,
+        }}
+      />
       <body>
         <ThemeProvider>
           <ProgressProvider>
