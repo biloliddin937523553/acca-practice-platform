@@ -7760,3 +7760,17 @@ code {
     border-radius: 12px;
   }
 }
+
+/* Messages: fit the screen */
+.app-shell:has(.messages-layout) { height: 100dvh; min-height: 0; overflow: hidden; }
+.app-shell:has(.messages-layout) .main-column { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.app-shell:has(.messages-layout) .page-container { flex: 1; min-height: 0; display: flex; flex-direction: column; width: 100%; max-width: none; padding: 0; }
+.app-shell .messages-layout { flex: 1; height: auto; min-height: 0; grid-template-rows: minmax(0, 1fr); }
+.messages-layout > * { min-height: 0; }
+
+@media (max-width: 768px) {
+  .messages-layout .messages-sidebar-root { position: static; width: auto; transform: none; }
+  .messages-layout > aside.sidebar-hidden { display: none; }
+  .messages-layout:has(> aside:not(.sidebar-hidden)) > .messages-main { display: none; }
+  .app-shell .messages-layout:has(> aside:not(.sidebar-hidden)) { padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
+}
