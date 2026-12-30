@@ -261,7 +261,6 @@ export function ChatWindow({
   type,
   partnerName,
   partnerAvatarUrl,
-  partnerId,
   partnerLastSeenAt,
   groupInfo,
 }: ChatWindowProps) {
