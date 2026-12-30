@@ -46,6 +46,7 @@ interface ProfileRow {
 
 interface AttemptRow {
   user_id: string;
+  paper_id: string;
   score: number;
   total: number;
   mode: AttemptMode;
@@ -148,9 +149,9 @@ export default function ClassPage() {
       supabase.from('profiles').select('id, display_name').in('id', userIds),
       supabase
         .from('attempts')
-        .select('user_id, score, total, mode, completed_at')
+        .select('user_id, paper_id, score, total, mode, completed_at')
         .in('user_id', userIds)
-        .eq('paper_id', 'FR')
+        .in('paper_id', ['FR', 'TX-UK'])
         .order('completed_at', { ascending: false }),
     ]);
 
@@ -166,9 +167,11 @@ export default function ClassPage() {
       profileMap.set(profile.id, profile.display_name?.trim() || 'Student');
     }
 
-    const latestByUser = new Map<string, AttemptRow>();
+    const latestFrByUser = new Map<string, AttemptRow>();
+    const latestTxByUser = new Map<string, AttemptRow>();
     for (const attempt of (attemptsResult.data ?? []) as AttemptRow[]) {
-      if (!latestByUser.has(attempt.user_id)) latestByUser.set(attempt.user_id, attempt);
+      const map = attempt.paper_id === 'TX-UK' ? latestTxByUser : latestFrByUser;
+      if (!map.has(attempt.user_id)) map.set(attempt.user_id, attempt);
     }
 
     const nextMembers: Record<string, ClassMemberSummary[]> = {};
@@ -176,7 +179,8 @@ export default function ClassPage() {
       const members = memberRows
         .filter((row) => row.group_id === group.id)
         .map((row): ClassMemberSummary => {
-          const latest = latestByUser.get(row.user_id);
+          const latest = latestFrByUser.get(row.user_id);
+          const latestTx = latestTxByUser.get(row.user_id);
           return {
             userId: row.user_id,
             displayName: profileMap.get(row.user_id) ?? 'Student',
@@ -187,6 +191,14 @@ export default function ClassPage() {
                   total: latest.total,
                   mode: latest.mode,
                   completedAt: latest.completed_at,
+                }
+              : null,
+            latestTxAttempt: latestTx
+              ? {
+                  score: latestTx.score,
+                  total: latestTx.total,
+                  mode: latestTx.mode,
+                  completedAt: latestTx.completed_at,
                 }
               : null,
           };
@@ -291,7 +303,9 @@ export default function ClassPage() {
         return;
       }
       setJoinCode('');
-      setNotice('You joined the class group. Your latest FR score is now visible to its members.');
+      setNotice(
+        'You joined the class group. Your latest FR and TX-UK scores are now visible to its members.',
+      );
       await loadGroups();
     } catch (caught) {
       setActionError(uiErrorMessage(caught));
@@ -339,7 +353,7 @@ export default function ClassPage() {
         <h1 className="page-title">Latest scores, side by side</h1>
         <p className="page-subtitle">
           Join a class group with a code from a classmate. Members can see each other&apos;s
-          latest FR result, chat in a group chat room and encourage each other to keep going.
+          latest FR and TX-UK results, chat in a group chat room and encourage each other to keep going.
         </p>
       </div>
     </div>
@@ -553,9 +567,9 @@ export default function ClassPage() {
             <div>
               <h2>How sharing works</h2>
               <p>
-                People in your group see your name, your latest FR result (score, mode and date)
-                and your class chat messages. They cannot see your answers or your review list. You
-                can leave a group at any time.
+                People in your group see your name, your latest FR and TX-UK results (score, mode
+                and date) and your class chat messages. They cannot see your answers or your review
+                list. You can leave a group at any time.
               </p>
             </div>
           </div>
@@ -567,7 +581,7 @@ export default function ClassPage() {
           <h2 className="section-title">Your class groups</h2>
           <p className="section-subtitle">
             {groups.length > 0
-              ? `${groups.length} group${groups.length === 1 ? '' : 's'} · latest FR result per member`
+              ? `${groups.length} group${groups.length === 1 ? '' : 's'} · latest FR and TX-UK results per member`
               : 'Groups you create or join will appear here.'}
           </p>
         </div>
@@ -660,6 +674,9 @@ export default function ClassPage() {
                     const pct = member.latestAttempt
                       ? percent(member.latestAttempt.score, member.latestAttempt.total)
                       : null;
+                    const txPct = member.latestTxAttempt
+                      ? percent(member.latestTxAttempt.score, member.latestTxAttempt.total)
+                      : null;
                     return (
                       <li key={member.userId} className={member.isMe ? 'member-row is-me' : 'member-row'}>
                         <span className={`rank-badge ${index < 3 ? `rank-${index + 1}` : ''}`}>
@@ -683,14 +700,32 @@ export default function ClassPage() {
                               : 'No completed sessions yet'}
                           </span>
                         </span>
-                        {member.latestAttempt && pct != null ? (
-                          <span className={`score-chip score-${scoreTone(pct)}`}>
-                            {member.latestAttempt.score}/{member.latestAttempt.total}
-                            <small>{pct}%</small>
-                          </span>
-                        ) : (
-                          <span className="chip chip-soft">No score yet</span>
-                        )}
+                        <span
+                          className="member-scores"
+                          style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}
+                        >
+                          {member.latestAttempt && pct != null ? (
+                            <span
+                              className={`score-chip score-${scoreTone(pct)}`}
+                              title="Latest FR result"
+                            >
+                              {member.latestAttempt.score}/{member.latestAttempt.total}
+                              <small>{pct}%</small>
+                            </span>
+                          ) : null}
+                          {member.latestTxAttempt && txPct != null ? (
+                            <span
+                              className={`score-chip score-${scoreTone(txPct)}`}
+                              title="Latest TX-UK result"
+                            >
+                              {member.latestTxAttempt.score}/{member.latestTxAttempt.total}
+                              <small>{txPct}% TX</small>
+                            </span>
+                          ) : null}
+                          {!member.latestAttempt && !member.latestTxAttempt ? (
+                            <span className="chip chip-soft">No score yet</span>
+                          ) : null}
+                        </span>
                       </li>
                     );
                   })}

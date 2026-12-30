@@ -249,7 +249,7 @@ export function useAdminConsole() {
       } catch (caught) {
         const { data: fallbackData, error: fallbackError } = await supabase
           .from('profiles')
-          .select('id, display_name, email, role, banned, ban_reason, created_at')
+          .select('id, display_name, role, banned, ban_reason, created_at')
           .order('display_name', { ascending: true });
         if (fallbackError) throw fallbackError;
 
@@ -622,39 +622,59 @@ export function useAdminConsole() {
   };
 
   const setBan = async (target: AdminAccount, banned: boolean, reason?: string) => {
+    if (busyKey) return;
     if (target.id === user?.id) {
       setActionError('You cannot ban your own admin account.');
       return;
     }
     const name = target.display_name?.trim() ?? 'Student';
-    let finalReason: string | null = null;
-    if (banned) {
-      finalReason = (reason ?? '').trim() || 'Banned by admin';
-    } else {
-      const ok = await confirm({
-        id: `unban-${target.id}`,
-        title: `Unban ${name}?`,
-        message: 'They will be able to post messages and join class groups again.',
-        confirmLabel: 'Unban account',
-      });
-      if (ok === null) return;
-    }
+    // One confirmation dialog for both ban and unban. The reason box is shown only for a ban.
+    const value = await confirm({
+      id: `ban-${target.id}`,
+      title: banned ? `Ban ${name}?` : `Unban ${name}?`,
+      message: banned
+        ? 'Enter an optional reason. The account will be blocked from using the app and from class chat and groups.'
+        : 'They will be able to use the app and post messages and join class groups again.',
+      input: banned
+        ? {
+            label: 'Reason (optional)',
+            value: reason ?? 'Banned by admin',
+            placeholder: 'Reason for banning this account',
+            multiline: true,
+            maxLength: 200,
+            hint: 'Shown to the account and other admins.',
+          }
+        : undefined,
+      destructive: banned,
+      confirmLabel: banned ? 'Ban account' : 'Unban account',
+    });
+    if (value === null) return;
+    const finalReason: string | null = banned ? value.trim() || 'Banned by admin' : null;
     const supabase = getSupabaseClient();
     if (!supabase) return;
-    const { error } = await supabase.rpc('admin_set_ban', {
-      p_user_id: target.id,
-      p_banned: banned,
-      p_reason: banned ? finalReason : null,
-    });
-    if (error) throw error;
-    setNotice(banned ? `${name} is banned.` : `${name} is no longer banned.`);
-    await runAdminAction(banned ? 'ban-account' : 'unban-account', () => loadCore(), {
-      action: banned ? 'ban' : 'unban',
-      targetType: 'account',
-      targetId: target.id,
-      targetLabel: `${target.display_name ?? name} <${target.email ?? 'no email'}>`,
-      detail: { reason: finalReason },
-    });
+    setActionError(null);
+    setAuditWarning(null);
+    setBusyKey(banned ? 'ban-account' : 'unban-account');
+    try {
+      const { error } = await supabase.rpc('admin_set_ban', {
+        p_user_id: target.id,
+        p_banned: banned,
+        p_reason: finalReason,
+      });
+      if (error) throw error;
+      setNotice(banned ? `${name} is banned.` : `${name} is no longer banned.`);
+      await runAdminAction(banned ? 'ban-account' : 'unban-account', () => loadCore(), {
+        action: banned ? 'ban' : 'unban',
+        targetType: 'account',
+        targetId: target.id,
+        targetLabel: `${target.display_name ?? name} <${target.email ?? 'no email'}>`,
+        detail: { reason: finalReason },
+      });
+    } catch (caught) {
+      setActionError(uiErrorMessage(caught));
+    } finally {
+      setBusyKey(null);
+    }
   };
 
   const setRole = async (target: AdminAccount, role: 'user' | 'admin') => {
@@ -812,23 +832,32 @@ export function useAdminConsole() {
     if (userIds.length === 0) return;
     const supabase = getSupabaseClient();
     if (!supabase) return;
-    const { error } = await supabase.rpc('admin_bulk_action', {
-      p_user_ids: userIds,
-      p_action: action,
-      p_reason: reason ?? null,
-    });
-    if (error) {
-      setActionError(uiErrorMessage(error));
-      return;
+    setActionError(null);
+    try {
+      const { data, error } = await supabase.rpc('admin_bulk_action', {
+        p_user_ids: userIds,
+        p_action: action,
+        p_reason: reason ?? null,
+      });
+      if (error) throw error;
+      const failures = ((data ?? []) as Array<{ success?: boolean; error?: string | null }>)
+        .filter((row) => row.success === false)
+        .map((row) => row.error ?? 'Unknown error');
+      if (failures.length > 0) {
+        setActionError(`Bulk action finished with errors: ${Array.from(new Set(failures)).join('; ')}`);
+      } else {
+        setNotice(`Bulk ${action} completed for ${userIds.length} account(s).`);
+      }
+      await runAdminAction('bulk-action', () => loadCore(), {
+        action: action === 'ban' ? 'ban' : action === 'unban' ? 'unban' : 'role_change',
+        targetType: 'account',
+        targetId: null,
+        targetLabel: `${userIds.length} accounts`,
+        detail: { action, count: userIds.length, reason },
+      });
+    } catch (caught) {
+      setActionError(uiErrorMessage(caught));
     }
-    setNotice(`Bulk ${action} completed for ${userIds.length} account(s).`);
-    await runAdminAction('bulk-action', () => loadCore(), {
-      action: action === 'ban' ? 'ban' : action === 'unban' ? 'unban' : 'role_change',
-      targetType: 'account',
-      targetId: null,
-      targetLabel: `${userIds.length} accounts`,
-      detail: { action, count: userIds.length, reason },
-    });
   };
 
   const editMessage = async (message: AdminMessage, newBody: string): Promise<void> => {
@@ -923,23 +952,13 @@ export function useAdminConsole() {
   const exportAccounts = useCallback(async () => {
     const supabase = getSupabaseClient();
     if (!supabase) return;
-    let from = 0;
-    const page = 500;
-    const rows: Array<Record<string, unknown>> = [];
-    while (rows.length < 5000) {
-      const { data, error } = await supabase
-        .from('profiles')
-        .select('id, display_name, email, role, banned, ban_reason, created_at, updated_at')
-        .order('created_at', { ascending: false })
-        .range(from, from + page - 1);
-      if (error) return;
-      const pageRows = data ?? [];
-      if (!pageRows.length) break;
-      rows.push(...pageRows);
-      if (pageRows.length < page) break;
-      from += page;
+    // Use the admin RPC so emails are only read by an admin (profiles.email is private).
+    const { data, error } = await supabase.rpc('admin_list_accounts');
+    if (error) {
+      setActionError(uiErrorMessage(error));
+      return;
     }
-
+    const rows = (data ?? []) as AccountRpcRow[];
     const csvRows = rows.map((row) => ({
       id: String(row.id),
       display_name: row.display_name ?? '',
@@ -948,10 +967,10 @@ export function useAdminConsole() {
       banned: Boolean(row.banned) ? 'Yes' : 'No',
       ban_reason: row.ban_reason ?? '',
       created_at: row.created_at ?? '',
-      updated_at: row.updated_at ?? '',
+      last_activity_at: row.last_activity_at ?? '',
     }));
     const csv = toCsv(
-      ['id', 'display_name', 'email', 'role', 'banned', 'ban_reason', 'created_at', 'updated_at'],
+      ['id', 'display_name', 'email', 'role', 'banned', 'ban_reason', 'created_at', 'last_activity_at'],
       csvRows,
     );
     downloadCsv(`admin-accounts-${new Date().toISOString().slice(0, 10)}.csv`, csv);
@@ -963,6 +982,8 @@ export function useAdminConsole() {
     },
     [],
   );
+
+  const banAccount = setBan;
 
   const banAccount = setBan;
 
@@ -987,6 +1008,17 @@ export function useAdminConsole() {
       if (value === null) return;
       void setBan(target, banned, banned ? value : undefined);
     });
+  };
+
+  const accountNote = (account: AdminAccount): string => {
+    const parts: string[] = [];
+    if (account.created_at) parts.push(`Joined ${formatDateTime(account.created_at)}`);
+    if (account.last_activity_at) parts.push(`Last active ${formatRelativeTime(account.last_activity_at)}`);
+    else parts.push('Last active unknown');
+    if (account.attempt_count) parts.push(`${account.attempt_count} attempt${account.attempt_count === 1 ? '' : 's'}`);
+    if (account.avg_score_pct != null) parts.push(`${account.avg_score_pct}% overall`);
+    if (account.last_attempt_at) parts.push(`Last attempt ${formatRelativeTime(account.last_attempt_at)}`);
+    return parts.join(' · ');
   };
 
   useEffect(() => {
@@ -1093,7 +1125,7 @@ export function useAdminConsole() {
     loadReports,
     resolveReport,
     sendPasswordReset,
-    setBan: openBanDialog,
+    setBan,
     banAccount,
     setRole,
     bulkAction,
