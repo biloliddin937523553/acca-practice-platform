@@ -46,11 +46,12 @@ export async function getMyProfile(): Promise<ProfileRow | null> {
 /** Updates the current user's profile avatar URL. */
 export async function updateAvatarUrl(avatarUrl: string): Promise<void> {
   const client = requireSupabase();
+  const user = (await client.auth.getUser()).data.user;
+  if (!user) throw new Error('Not signed in.');
   const { error } = await client
     .from('profiles')
-    .upsert({ id: (await client.auth.getUser()).data.user?.id, avatar_url: avatarUrl }, {
-      onConflict: 'id',
-    });
+    .update({ avatar_url: avatarUrl })
+    .eq('id', user.id);
   if (error) throw error;
 }
 

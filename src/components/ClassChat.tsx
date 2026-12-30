@@ -52,6 +52,7 @@ export function ClassChat({
   const [pinned, setPinned] = useState<Array<{ id: string; messageId: string; pinnedBy: string; pinnedAt: string }>>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   const channelRef = useRef<ReturnType<NonNullable<ReturnType<typeof getSupabaseClient>>['channel']> | null>(null);
   const groupId = group.id;
@@ -312,8 +313,10 @@ export function ClassChat({
   }, [messages]);
 
   const handleReport = (messageId: string) => {
+    setNotice(null);
     void reportMessage(messageId, 'class', 'Inappropriate content').then(() => {
-      setError('Message reported.');
+      setError(null);
+      setNotice('Message reported.');
     }).catch((caught) => setError(uiErrorMessage(caught)));
   };
 
@@ -353,6 +356,14 @@ export function ClassChat({
           <XCircle size={18} aria-hidden="true" />
           <div className="banner-body">
             <span>{error}</span>
+          </div>
+        </div>
+      ) : null}
+
+      {notice ? (
+        <div className="banner banner-success chat-error" role="status">
+          <div className="banner-body">
+            <span>{notice}</span>
           </div>
         </div>
       ) : null}

@@ -3,6 +3,7 @@
 /* eslint-disable @next/next/no-img-element -- dynamic signed/blob URLs (avatars, message attachments, lightbox) render correctly as native ; next/image would require remote patterns and fixed dimensions. */
 
 import {
+  Fragment,
   memo,
   useCallback,
   useEffect,
@@ -80,6 +81,7 @@ interface PendingAttachment {
 interface MessageItemProps {
   msg: DirectMessage;
   partnerName: string;
+  replyToName: string;
   me: string;
   dayBreak: boolean;
   sameSender: boolean;
@@ -111,7 +113,7 @@ function snippet(text: string | null | undefined, fallback = 'Attachment'): stri
   return cleaned.length > 120 ? `${cleaned.slice(0, 120)}…` : cleaned;
 }
 
-const MessageItem = memo(({ msg, partnerName, me, dayBreak, sameSender, status, replyTo, actionsMenuOpen, onAction, onOpenImage, reactions, onReactionToggle, reactionsOpen, onToggleReactions, isPinned }: MessageItemProps) => {
+const MessageItem = memo(({ msg, partnerName, replyToName, me, dayBreak, sameSender, status, replyTo, actionsMenuOpen, onAction, onOpenImage, reactions, onReactionToggle, reactionsOpen, onToggleReactions, isPinned }: MessageItemProps) => {
   const own = status !== 'received';
   const attachment = msg.attachment ?? null;
   const isImage = attachment?.mimeType.startsWith('image/') ?? false;
@@ -168,7 +170,7 @@ const MessageItem = memo(({ msg, partnerName, me, dayBreak, sameSender, status, 
         {replyTo ? (
           <div className="message-quote">
             <span className="message-quote-sender">
-              {replyTo.senderId === me ? 'You' : partnerName}
+              {replyTo.senderId === me ? 'You' : replyToName}
             </span>
             <span className="message-quote-text">
               {replyTo.attachment ? `📎 ${snippet(replyTo.body, replyTo.attachment.fileName)}` : snippet(replyTo.body)}
@@ -374,6 +376,28 @@ export function ChatWindow({
       const { messages: list, hasMore } = await getMessages(conversationId);
       setMessages(list);
       setHasMoreMessages(hasMore);
+      // Load existing reactions so they show before any realtime event arrives.
+      const messageIds = list.map((m) => m.id);
+      const supabase = getSupabaseClient();
+      if (supabase && messageIds.length > 0) {
+        const { data: reactionRows } = await supabase
+          .from('message_reactions')
+          .select('message_id, user_id, emoji, created_at')
+          .in('message_id', messageIds);
+        const loaded = new Map<string, MessageReaction[]>();
+        for (const row of (reactionRows ?? []) as Array<Record<string, unknown>>) {
+          const mid = String(row.message_id);
+          const current = loaded.get(mid) ?? [];
+          current.push({
+            messageId: mid,
+            userId: String(row.user_id),
+            emoji: String(row.emoji),
+            createdAt: String(row.created_at),
+          });
+          loaded.set(mid, current);
+        }
+        setReactionsMap(loaded);
+      }
       void fetchReadStatus();
       if (opts?.scrollToBottom !== false) {
         atBottomRef.current = true;
@@ -966,6 +990,14 @@ export function ChatWindow({
 
   const displayName = type === 'group' ? (groupInfo?.name ?? 'Group') : (partnerName ?? 'Contact');
   const displayAvatar = type === 'group' ? (groupInfo?.avatarUrl ?? partnerAvatarUrl ?? null) : (partnerAvatarUrl ?? null);
+  // In a group chat each message shows its real sender, not the group name.
+  const memberName = (userId: string) => {
+    if (userId === me) return 'You';
+    if (type === 'group') {
+      return groupInfo?.participants.find((p) => p.userId === userId)?.displayName || 'Member';
+    }
+    return partnerName ?? 'Contact';
+  };
 
   return (
     <div
@@ -1033,8 +1065,8 @@ export function ChatWindow({
               const prevWasReadOrMissing = !prev || prev.status !== 'sent' || readMessageIds.has(prev.msg.id);
               const showUnreadDivider = isUnreadOwn && prevWasReadOrMissing;
               return (
-                <>
-                  {showUnreadDivider && <UnreadDivider key={`unread-${item.key}`} />}
+                <Fragment key={item.key}>
+                  {showUnreadDivider && <UnreadDivider />}
                   {editingId === item.msg.id ? (
                     <div className="chat-message sent" key={item.key}>
                       <div className="message-bubble">
@@ -1061,7 +1093,8 @@ export function ChatWindow({
                     <MessageItem
                       key={item.key}
                       msg={item.msg}
-                      partnerName={displayName}
+                      partnerName={memberName(item.msg.senderId)}
+                      replyToName={item.replyTo ? memberName(item.replyTo.senderId) : ''}
                       me={me}
                       dayBreak={item.dayBreak}
                       sameSender={item.sameSender}
@@ -1077,7 +1110,7 @@ export function ChatWindow({
                       isPinned={item.isPinned}
                     />
                   )}
-                </>
+                </Fragment>
               );
             })}
             <div style={{ height: 1 }} />
@@ -1146,7 +1179,7 @@ export function ChatWindow({
           <div className="reply-bar">
             <Reply size={14} aria-hidden="true" />
             <div className="reply-bar-text">
-              <span className="reply-bar-sender">Replying to {replyingTo.senderId === me ? 'you' : displayName}</span>
+              <span className="reply-bar-sender">Replying to {replyingTo.senderId === me ? 'you' : memberName(replyingTo.senderId)}</span>
               <span className="reply-bar-snippet">
                 {replyingTo.attachment ? `📎 ${snippet(replyingTo.body, replyingTo.attachment.fileName)}` : snippet(replyingTo.body)}
               </span>

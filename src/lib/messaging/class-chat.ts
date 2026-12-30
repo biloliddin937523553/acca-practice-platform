@@ -136,7 +136,7 @@ export async function markClassMessagesRead(messageIds: string[]): Promise<void>
   const rows = messageIds.map((mid) => ({ message_id: mid, user_id: me.id }));
   const { error } = await client
     .from('class_message_read_receipts')
-    .upsert(rows, { onConflict: 'message_id,user_id' });
+    .upsert(rows, { onConflict: 'message_id,user_id', ignoreDuplicates: true });
 
   if (error) throw error;
 }

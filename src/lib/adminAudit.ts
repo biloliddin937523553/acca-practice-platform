@@ -10,6 +10,7 @@ export type AdminAuditAction =
   | 'group_delete'
   | 'member_remove'
   | 'message_delete'
+  | 'message_edit'
   | 'rules_update'
   | 'study_book_upload'
   | 'study_book_remove';
@@ -24,6 +25,7 @@ export const ADMIN_AUDIT_LABELS: Record<AdminAuditAction, string> = {
   group_delete: 'Delete class group',
   member_remove: 'Remove group member',
   message_delete: 'Delete message',
+  message_edit: 'Edit message',
   rules_update: 'Update class rules',
   study_book_upload: 'Upload study book',
   study_book_remove: 'Remove study book',
@@ -61,6 +63,8 @@ export function auditDetailText(
       return `Removed ${String(d.name ?? '')} from group`;
     case 'message_delete':
       return d.body ? `Deleted message: "${truncate(String(d.body), 120)}"` : 'Deleted message';
+    case 'message_edit':
+      return d.newBody ? `Edited message: "${truncate(String(d.newBody), 120)}"` : 'Edited message';
     case 'rules_update':
       return `Class rules updated (${Number(d.length ?? 0)} characters)`;
     case 'study_book_upload':

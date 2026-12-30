@@ -25,6 +25,7 @@ interface MessagesSectionProps {
   deleteMessage: (message: AdminMessage) => void;
   editMessage: (message: AdminMessage, newBody: string) => void;
   banAccount: (account: AdminAccount, banned: boolean) => void;
+  busy?: boolean;
   loadAll: () => void;
   refreshing: boolean;
   loading: boolean;
@@ -47,6 +48,7 @@ export function MessagesSection({
   deleteMessage,
   editMessage,
   banAccount,
+  busy = false,
   loadAll,
   refreshing,
   loading,
@@ -233,6 +235,7 @@ export function MessagesSection({
                       type="button"
                       className="btn btn-ghost btn-sm"
                       onClick={() => banAccount(sender as AdminAccount, !sender.banned)}
+                      disabled={busy}
                       title={sender.banned ? `Unban ${sender.display_name}` : `Ban ${sender.display_name}`}
                     >
                       {sender.banned ? (

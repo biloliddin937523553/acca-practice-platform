@@ -155,6 +155,11 @@ create table if not exists public.messages (
 create index if not exists messages_group_created_idx
   on public.messages (group_id, created_at);
 
+-- Add the reply, attachment and edit columns to existing class chat tables.
+alter table public.messages add column if not exists attachment_id uuid references public.message_attachments (id) on delete set null;
+alter table public.messages add column if not exists reply_to_id uuid references public.messages (id) on delete set null;
+alter table public.messages add column if not exists edited_at timestamptz;
+
 -- Class chat attachments: files attached to class chat messages.
 create table if not exists public.class_message_attachments (
   id uuid primary key default gen_random_uuid(),
@@ -976,7 +981,7 @@ grant select on table public.admin_audit_log to authenticated;
 revoke all on table public.profiles from anon, authenticated;
 grant select (id, display_name, avatar_url, role, banned, ban_reason, banned_at, ban_expires_at, created_at, updated_at) on table public.profiles to authenticated;
 grant insert (id, display_name) on table public.profiles to authenticated;
-grant update (display_name) on table public.profiles to authenticated;
+grant update (display_name, avatar_url) on table public.profiles to authenticated;
 
 -- Class rules: everyone can read the rules. Only admins can update them (checked by RLS).
 grant select on table public.class_rules to anon, authenticated;
@@ -1336,6 +1341,18 @@ create policy "message_reports_update_admin"
   to authenticated
   using (public.is_admin());
 
+-- Class chat and report table privileges (RLS policies above still restrict each action).
+revoke all on table public.class_message_attachments from anon, authenticated;
+revoke all on table public.class_message_read_receipts from anon, authenticated;
+revoke all on table public.class_message_reactions from anon, authenticated;
+revoke all on table public.pinned_class_messages from anon, authenticated;
+revoke all on table public.message_reports from anon, authenticated;
+grant select, insert, delete on table public.class_message_attachments to authenticated;
+grant select, insert on table public.class_message_read_receipts to authenticated;
+grant select, insert, delete on table public.class_message_reactions to authenticated;
+grant select, insert, delete on table public.pinned_class_messages to authenticated;
+grant select, insert, update on table public.message_reports to authenticated;
+
 -- Study books: only admins can read or write the book rows.
 drop policy if exists "study_books_admin_all" on public.study_books;
 create policy "study_books_admin_all"
@@ -1492,10 +1509,23 @@ create table if not exists public.direct_messages (
   id uuid primary key default gen_random_uuid(),
   conversation_id uuid not null references public.conversations (id) on delete cascade,
   sender_id uuid not null references auth.users (id) on delete cascade,
-  body text not null check (char_length(trim(body)) between 1 and 4000),
+  body text not null default '',
   attachment_id uuid references public.message_attachments (id) on delete set null,
   created_at timestamptz not null default now(),
-  edited_at timestamptz
+  edited_at timestamptz,
+  constraint direct_messages_body_check check (
+    char_length(trim(body)) between 1 and 4000
+    or (char_length(trim(body)) = 0 and attachment_id is not null)
+  )
+);
+
+-- Allow attachment-only messages on existing projects (voice notes or files with no caption).
+alter table public.direct_messages alter column body drop not null;
+alter table public.direct_messages alter column body set default '';
+alter table public.direct_messages drop constraint if exists direct_messages_body_check;
+alter table public.direct_messages add constraint direct_messages_body_check check (
+  char_length(trim(body)) between 1 and 4000
+  or (char_length(trim(body)) = 0 and attachment_id is not null)
 );
 
 create index if not exists direct_messages_conversation_created_idx
@@ -1687,7 +1717,7 @@ begin
     raise exception 'You are not a participant in this conversation.';
   end if;
 
-  if p_body is not null and char_length(trim(p_body)) < 1 then
+  if p_attachment_id is null and char_length(trim(coalesce(p_body, ''))) < 1 then
     raise exception 'Message body cannot be empty.';
   end if;
 
@@ -1710,7 +1740,7 @@ begin
   end if;
 
   insert into public.direct_messages (conversation_id, sender_id, body, attachment_id, reply_to_id)
-  values (p_conversation_id, v_me, p_body, p_attachment_id, p_reply_to_id)
+  values (p_conversation_id, v_me, coalesce(nullif(trim(p_body), ''), ''), p_attachment_id, p_reply_to_id)
   returning id into v_msg_id;
 
   -- Mark the message as read by the sender immediately.
@@ -3331,6 +3361,20 @@ do $$
 begin
   if not exists (select 1 from pg_publication_tables where pubname='supabase_realtime' and schemaname='public' and tablename='pinned_direct_messages') then
     alter publication supabase_realtime add table public.pinned_direct_messages;
+  end if;
+end $$;
+
+-- Class chat realtime: new/edited messages and reaction changes.
+do $$
+begin
+  if not exists (select 1 from pg_publication_tables where pubname='supabase_realtime' and schemaname='public' and tablename='messages') then
+    alter publication supabase_realtime add table public.messages;
+  end if;
+end $$;
+do $$
+begin
+  if not exists (select 1 from pg_publication_tables where pubname='supabase_realtime' and schemaname='public' and tablename='class_message_reactions') then
+    alter publication supabase_realtime add table public.class_message_reactions;
   end if;
 end $$;
 

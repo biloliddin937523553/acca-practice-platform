@@ -358,7 +358,7 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
     // Ask for the admin columns first. Fall back to the basic profile if the schema has not been re-run yet.
     const fullProfile = await supabase
       .from('profiles')
-      .select('display_name, role, banned, ban_reason')
+      .select('display_name, avatar_url, role, banned, ban_reason')
       .eq('id', nextUser.id)
       .maybeSingle();
     let profileData = (fullProfile.data as ProfileRow | null) ?? null;
@@ -836,9 +836,12 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
     async (url: string): Promise<void> => {
       const supabase = getSupabaseClient();
       if (dataSource === 'cloud' && user && supabase) {
+        // Update only avatar_url: the profile insert/update privileges are limited to
+        // display_name and avatar_url, so a full upsert is rejected.
         const { error } = await supabase
           .from('profiles')
-          .upsert({ id: user.id, avatar_url: url }, { onConflict: 'id' });
+          .update({ avatar_url: url })
+          .eq('id', user.id);
         if (error) {
           const message = friendlyError(error);
           setSyncError(message);

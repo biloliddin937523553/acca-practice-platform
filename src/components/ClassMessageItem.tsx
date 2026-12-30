@@ -34,13 +34,6 @@ function formatMessageTime(iso: string): string {
   return `${day}, ${time}`;
 }
 
-function reactionCount(message: ChatMessage, emoji: string): number {
-  return message.reactions?.filter((r) => r.emoji === emoji).length ?? 0;
-}
-
-function hasMyReaction(message: ChatMessage, emoji: string): boolean {
-  return message.myReaction === emoji;
-}
 
 export function ClassMessageItem({
   message,
@@ -53,13 +46,28 @@ export function ClassMessageItem({
   const [reactions, setReactions] = useState(message.reactions ?? []);
   const [myReaction, setMyReaction] = useState(message.myReaction ?? null);
   const [error, setError] = useState<string | null>(null);
+  const [syncedProps, setSyncedProps] = useState({
+    reactions: message.reactions,
+    myReaction: message.myReaction,
+  });
+
+  // Sync local state when the parent sends realtime reaction updates.
+  if (
+    syncedProps.reactions !== message.reactions ||
+    syncedProps.myReaction !== message.myReaction
+  ) {
+    setSyncedProps({ reactions: message.reactions, myReaction: message.myReaction });
+    setReactions(message.reactions ?? []);
+    setMyReaction(message.myReaction ?? null);
+  }
 
   const handleToggleReaction = async (emoji: string) => {
     setError(null);
     try {
       await toggleClassMessageReaction(message.id, emoji);
-      setMyReaction(hasMyReaction(message, emoji) ? null : emoji);
-      await getClassMessageReactions(message.id).then((list) => setReactions(list.map((r) => ({ userId: r.userId, emoji: r.emoji, createdAt: r.createdAt }))));
+      const list = await getClassMessageReactions(message.id);
+      setReactions(list);
+      setMyReaction(list.find((r) => r.userId === currentUserId)?.emoji ?? null);
       void markClassMessagesRead([message.id]);
     } catch (caught) {
       setError(uiErrorMessage(caught));
@@ -184,12 +192,14 @@ export function ClassMessageItem({
             <button
               key={emoji}
               type="button"
-              className={`class-message-reaction-btn ${hasMyReaction(message, emoji) || myReaction === emoji ? 'active' : ''}`}
+              className={`class-message-reaction-btn ${myReaction === emoji ? 'active' : ''}`}
               onClick={() => handleToggleReaction(emoji)}
               title={`React with ${emoji}`}
             >
               {emoji}
-              <span className="class-message-reaction-count">{reactionCount(message, emoji)}</span>
+              <span className="class-message-reaction-count">
+                {reactions.filter((r) => r.emoji === emoji).length}
+              </span>
             </button>
           ))}
         </div>

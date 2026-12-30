@@ -87,6 +87,7 @@ export default function AdminPage() {
     reports,
     reportsLoading,
     reportsError,
+    editDirectMessage,
     deleteDirectMessage,
     resolveReport,
     rulesDraft,
@@ -874,6 +875,7 @@ export default function AdminPage() {
             deleteMessage={deleteMessage}
             editMessage={editMessage}
             banAccount={banAccount}
+            busy={busyKey !== null}
             loadAll={loadAll}
             refreshing={refreshing}
             loading={messageLoading}
@@ -887,6 +889,7 @@ export default function AdminPage() {
             setSearchInput={setDmSearchInput}
             page={dmPage}
             setPage={setDmPage}
+            editDirectMessage={editDirectMessage}
             deleteDirectMessage={deleteDirectMessage}
           />
           </>

@@ -66,9 +66,16 @@ export function AdminBulkAction({
 
   const selectedOption = ACTIONS.find((a) => a.value === action);
   const needsReason = action === 'ban';
+  const canProceed =
+    selectableAccounts.length > 0 && (!needsReason || reason.trim().length > 0);
 
   const handleSubmit = () => {
-    onAction(selectableAccounts.map((a) => a.id), action, needsReason ? reason || undefined : undefined);
+    if (!canProceed) return;
+    onAction(
+      selectableAccounts.map((a) => a.id),
+      action,
+      needsReason ? reason.trim() : undefined,
+    );
     onClose();
   };
 
@@ -156,9 +163,9 @@ export function AdminBulkAction({
           </button>
           <button
             type="button"
-            className={`btn ${selectedOption?.destructive ? 'btn-dark' : 'btn-primary'} ${loading ? ' opacity-50 pointer-events-none' : ''}`}
+            className={`btn ${selectedOption?.destructive ? 'btn-dark' : 'btn-primary'} ${loading || !canProceed ? ' opacity-50 pointer-events-none' : ''}`}
             onClick={handleSubmit}
-            disabled={loading}
+            disabled={loading || !canProceed}
           >
             {loading ? 'Processing…' : selectedOption?.label}
           </button>

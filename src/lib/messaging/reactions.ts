@@ -31,22 +31,31 @@ export async function getMessageReactions(messageId: string): Promise<MessageRea
 /** Toggles an emoji reaction on a class chat message. */
 export async function toggleClassMessageReaction(messageId: string, emoji: string): Promise<void> {
   const client = requireSupabase();
-  const { error } = await client
-    .from('class_message_reactions')
-    .upsert(
-      { message_id: messageId, user_id: (await client.auth.getUser()).data.user?.id, emoji },
-      { onConflict: 'message_id,user_id,emoji' },
-    );
+  const me = (await client.auth.getUser()).data.user;
+  if (!me) throw new Error('Not signed in.');
 
-  if (error) {
-    // If upsert failed because the reaction already exists, delete it instead.
-    const { error: delError } = await client
+  const { data: existing, error: checkError } = await client
+    .from('class_message_reactions')
+    .select('message_id')
+    .eq('message_id', messageId)
+    .eq('user_id', me.id)
+    .eq('emoji', emoji)
+    .maybeSingle();
+  if (checkError) throw checkError;
+
+  if (existing) {
+    const { error } = await client
       .from('class_message_reactions')
       .delete()
       .eq('message_id', messageId)
-      .eq('emoji', emoji)
-      .eq('user_id', (await client.auth.getUser()).data.user?.id);
-    if (delError) throw delError;
+      .eq('user_id', me.id)
+      .eq('emoji', emoji);
+    if (error) throw error;
+  } else {
+    const { error } = await client
+      .from('class_message_reactions')
+      .insert({ message_id: messageId, user_id: me.id, emoji });
+    if (error) throw error;
   }
 }
 

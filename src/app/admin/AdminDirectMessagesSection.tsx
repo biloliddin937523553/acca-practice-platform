@@ -13,6 +13,7 @@ interface AdminDirectMessagesSectionProps {
   setSearchInput: (value: string) => void;
   page: number;
   setPage: (page: number) => void;
+  editDirectMessage: (messageId: string, newBody: string) => Promise<void>;
   deleteDirectMessage: (messageId: string) => Promise<void>;
 }
 
@@ -24,6 +25,7 @@ export function AdminDirectMessagesSection({
   setSearchInput,
   page,
   setPage,
+  editDirectMessage,
   deleteDirectMessage,
 }: AdminDirectMessagesSectionProps) {
   const router = useRouter();
@@ -43,6 +45,12 @@ export function AdminDirectMessagesSection({
 
   const toggleEdit = (messageId: string) => {
     setEditOpen(editOpen === messageId ? null : messageId);
+  };
+
+  const saveEdit = async (messageId: string, draft: string) => {
+    if (!draft.trim()) return;
+    await editDirectMessage(messageId, draft.trim());
+    setEditOpen(null);
   };
 
   return (
@@ -145,9 +153,15 @@ export function AdminDirectMessagesSection({
                   <button
                     type="button"
                     className="btn btn-ghost btn-sm"
-                    onClick={() => toggleEdit(message.id)}
-                    disabled={editOpen !== null && editOpen !== message.id}
-                    title={isEditing ? 'Cancel edit' : 'Edit message'}
+                    onClick={() => {
+                      if (isEditing) {
+                        void saveEdit(message.id, draft);
+                      } else {
+                        toggleEdit(message.id);
+                      }
+                    }}
+                    disabled={loading || (editOpen !== null && editOpen !== message.id)}
+                    title={isEditing ? 'Save edit' : 'Edit message'}
                   >
                     {isEditing ? (
                       <>
