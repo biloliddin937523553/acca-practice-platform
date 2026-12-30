@@ -115,6 +115,8 @@ export default function AdminPage() {
     setAccountSort,
     accountQuery,
     setAccountQuery,
+    accountStatusFilter,
+    setAccountStatusFilter,
     accountNote,
     formatDateTime,
     confirmDialog,
@@ -633,6 +635,17 @@ export default function AdminPage() {
                 <option value="oldest">Oldest registration</option>
                 <option value="name">Name (A-Z)</option>
                 <option value="activity">Last activity</option>
+              </select>
+              <label htmlFor="admin-account-status">Status</label>
+              <select
+                id="admin-account-status"
+                className="input admin-select"
+                value={accountStatusFilter}
+                onChange={(event) => setAccountStatusFilter(event.target.value as 'all' | 'active' | 'banned')}
+              >
+                <option value="all">All accounts</option>
+                <option value="active">Active only</option>
+                <option value="banned">Banned only</option>
               </select>
               {accountQuery ? (
                 <button
