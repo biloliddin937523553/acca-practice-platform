@@ -62,6 +62,8 @@ interface ChatWindowProps {
   type: 'direct' | 'group';
   partnerName: string | null;
   partnerAvatarUrl?: string | null;
+  partnerId?: string;
+  partnerLastSeenAt?: string | null;
   groupInfo: GroupInfo | null;
   myUserId: string;
 }
@@ -259,6 +261,8 @@ export function ChatWindow({
   type,
   partnerName,
   partnerAvatarUrl,
+  partnerId,
+  partnerLastSeenAt,
   groupInfo,
 }: ChatWindowProps) {
   const { ready, supabaseEnabled, user, displayName: progressDisplayName } = useProgress();
@@ -294,6 +298,7 @@ export function ChatWindow({
   const [forwardingMessageId, setForwardingMessageId] = useState<string | null>(null);
   const [forwardTargetId, setForwardTargetId] = useState<string | null>(null);
   const [forwardConversations, setForwardConversations] = useState<Conversation[]>([]);
+  const [partnerIsOnline, setPartnerIsOnline] = useState(false);
 
   const listRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -304,6 +309,7 @@ export function ChatWindow({
   const channelRef = useRef<ReturnType<NonNullable<ReturnType<typeof getSupabaseClient>>['channel']> | null>(null);
   const typingTimeoutRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const restoreScrollRef = useRef<{ top: number; height: number } | null>(null);
+  const partnerIdRef = useRef(partnerId);
 
   const me = user?.id ?? '';
 
@@ -869,7 +875,21 @@ export function ChatWindow({
         typingTimeoutRef.current.delete(userId);
         setTypingUsers((prev) => prev.filter((id) => id !== userId));
       })
-      .subscribe();
+      .on('presence', { event: 'sync' }, () => {
+        if (!channelRef.current || !partnerIdRef.current) return;
+        const state = channelRef.current.presenceState();
+        const ids = new Set<string>(
+          Object.values(state).flat().map((p) => String((p as { user_id?: unknown }).user_id)),
+        );
+        setPartnerIsOnline(ids.has(partnerIdRef.current));
+      })
+      .subscribe(async (status) => {
+        if (status === 'SUBSCRIBED' && channelRef.current && user) {
+          await channelRef.current
+            .track({ user_id: user.id, online_at: new Date().toISOString() })
+            .catch(() => {});
+        }
+      });
 
     return () => {
       if (channelRef.current) {
@@ -966,6 +986,8 @@ export function ChatWindow({
         type={type}
         partnerName={displayName}
         partnerAvatarUrl={displayAvatar}
+        partnerIsOnline={type === 'direct' ? partnerIsOnline : undefined}
+        partnerLastSeenAt={type === 'direct' ? partnerLastSeenAt : undefined}
         groupInfo={groupInfo}
         myUserId={me}
         typingUsers={typingUsers}

@@ -15,6 +15,8 @@ interface ChatHeaderProps {
   type: 'direct' | 'group';
   partnerName: string | null;
   partnerAvatarUrl: string | null;
+  partnerIsOnline?: boolean;
+  partnerLastSeenAt?: string | null;
   groupInfo: GroupInfo | null;
   myUserId: string;
   typingUsers: string[];
@@ -26,6 +28,8 @@ export function ChatHeader({
   type,
   partnerName,
   partnerAvatarUrl,
+  partnerIsOnline,
+  partnerLastSeenAt,
   groupInfo,
   myUserId,
   typingUsers,
@@ -71,12 +75,21 @@ export function ChatHeader({
             {otherTyping.map(() => partnerName).join(', ')}{' '}
             {otherTyping.length === 1 ? 'is typing…' : 'are typing…'}
           </span>
-        ) : (
+        ) : partnerIsOnline ? (
           <span className="chat-partner-status online">
             <Circle size={10} fill="currentColor" aria-hidden="true" />
             Online
           </span>
-        )}
+        ) : partnerLastSeenAt ? (
+          <span className="chat-partner-status offline">
+            <Circle size={10} fill="currentColor" aria-hidden="true" />
+            Last seen{' '}
+            {new Date(partnerLastSeenAt).toLocaleDateString([], {
+              month: 'short',
+              day: 'numeric',
+            })}
+          </span>
+        ) : null}
         {meTyping && (
           <span className="chat-partner-status typing-self">You are typing…</span>
         )}

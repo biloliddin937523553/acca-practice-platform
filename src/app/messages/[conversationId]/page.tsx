@@ -17,6 +17,8 @@ export default function ConversationPage() {
   const { ready, supabaseEnabled, user } = useProgress();
   const [partnerName, setPartnerName] = useState<string | null>(null);
   const [partnerAvatarUrl, setPartnerAvatarUrl] = useState<string | null>(null);
+  const [partnerId, setPartnerId] = useState<string | null>(null);
+  const [partnerLastSeenAt, setPartnerLastSeenAt] = useState<string | null>(null);
   const [conversationType, setConversationType] = useState<'direct' | 'group'>('direct');
   const [groupInfo, setGroupInfo] = useState<GroupInfo | null>(null);
   const [typeLoaded, setTypeLoaded] = useState(false);
@@ -40,6 +42,8 @@ export default function ConversationPage() {
         const partner = await getConversationPartner(conversationId, user.id);
         if (partner?.name) setPartnerName(partner.name);
         setPartnerAvatarUrl(partner?.avatarUrl ?? null);
+        setPartnerId(partner?.userId ?? null);
+        setPartnerLastSeenAt(partner?.lastSeenAt ?? null);
         setConversationType('direct');
         setTypeLoaded(true);
       } catch {
@@ -83,6 +87,8 @@ export default function ConversationPage() {
         type={conversationType}
         partnerName={partnerName ?? 'Contact'}
         partnerAvatarUrl={partnerAvatarUrl}
+        partnerId={partnerId ?? ''}
+        partnerLastSeenAt={partnerLastSeenAt}
         groupInfo={groupInfo}
         myUserId={user.id}
       />

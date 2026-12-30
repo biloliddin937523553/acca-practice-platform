@@ -5398,6 +5398,14 @@ code {
   margin-top: 1px;
 }
 
+.chat-partner-status.offline {
+  color: var(--muted);
+}
+
+.chat-partner-status.offline::before {
+  background: var(--muted);
+}
+
 .chat-partner-status::before {
   content: '●';
   display: inline-block;

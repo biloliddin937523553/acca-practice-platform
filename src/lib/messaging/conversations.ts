@@ -13,11 +13,16 @@ export async function getOrCreateConversation(otherUserId: string): Promise<stri
   return data as string;
 }
 
-/** Fetches the partner (name + avatar) for a direct conversation. Uses a security-definer RPC to avoid RLS recursion. */
+/** Fetches the partner (name + avatar + last seen) for a direct conversation. Uses a security-definer RPC to avoid RLS recursion. */
 export async function getConversationPartner(
   conversationId: string,
   currentUserId: string,
-): Promise<{ name: string | null; avatarUrl: string | null } | null> {
+): Promise<{
+  userId: string | null;
+  name: string | null;
+  avatarUrl: string | null;
+  lastSeenAt: string | null;
+} | null> {
   const client = requireSupabase();
   const { data, error } = await client.rpc('get_conversation_partner', {
     p_conversation_id: conversationId,
@@ -27,8 +32,10 @@ export async function getConversationPartner(
   const row = (data ?? [])[0];
   if (!row) return null;
   return {
+    userId: row.user_id ?? null,
     name: row.display_name ?? null,
     avatarUrl: row.avatar_url ?? null,
+    lastSeenAt: row.last_seen_at ?? null,
   };
 }
 

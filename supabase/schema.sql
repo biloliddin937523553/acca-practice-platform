@@ -36,6 +36,7 @@ alter table public.profiles add column if not exists banned boolean not null def
 alter table public.profiles add column if not exists ban_reason text;
 alter table public.profiles add column if not exists banned_at timestamptz;
 alter table public.profiles add column if not exists ban_expires_at timestamptz;
+alter table public.profiles add column if not exists last_seen_at timestamptz;
 
 -- Class rules: one shared row (id = 1) that an admin can edit.
 create table if not exists public.class_rules (
@@ -110,6 +111,33 @@ create index if not exists attempt_answers_user_idx on public.attempt_answers (u
 alter table public.attempt_answers add column if not exists awarded_marks integer;
 alter table public.attempt_answers add column if not exists max_marks integer;
 alter table public.attempt_answers add column if not exists is_written boolean not null default false;
+
+-- Direct conversations between two users. One row per conversation.
+create table if not exists public.conversations (
+  id uuid primary key default gen_random_uuid(),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+-- Links users to conversations. Each conversation has exactly two participants.
+create table if not exists public.conversation_participants (
+  conversation_id uuid not null references public.conversations (id) on delete cascade,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  joined_at timestamptz not null default now(),
+  primary key (conversation_id, user_id)
+);
+
+-- Direct message attachments: files attached to direct messages.
+create table if not exists public.message_attachments (
+  id uuid primary key default gen_random_uuid(),
+  conversation_id uuid not null references public.conversations (id) on delete cascade,
+  sender_id uuid not null references auth.users (id) on delete cascade,
+  storage_path text not null,
+  file_name text not null,
+  mime_type text not null,
+  file_size integer not null check (file_size > 0),
+  created_at timestamptz not null default now()
+);
 
 -- Class chat: one row for each message posted in a class group.
 create table if not exists public.messages (
@@ -1454,35 +1482,6 @@ grant execute on function public.admin_set_role(uuid, text) to authenticated;
 -- Profile photos: every user can upload an avatar, everyone can see it.
 alter table public.profiles add column if not exists avatar_url text;
 
--- Direct conversations between two users. One row per conversation.
-create table if not exists public.conversations (
-  id uuid primary key default gen_random_uuid(),
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-  is_muted boolean not null default false,
-  muted_until timestamptz
-);
-
--- Links users to conversations. Each conversation has exactly two participants.
-create table if not exists public.conversation_participants (
-  conversation_id uuid not null references public.conversations (id) on delete cascade,
-  user_id uuid not null references auth.users (id) on delete cascade,
-  joined_at timestamptz not null default now(),
-  primary key (conversation_id, user_id)
-);
-
--- Direct messages: one row per message in a conversation.
-create table if not exists public.message_attachments (
-  id uuid primary key default gen_random_uuid(),
-  conversation_id uuid not null references public.conversations (id) on delete cascade,
-  sender_id uuid not null references auth.users (id) on delete cascade,
-  storage_path text not null,
-  file_name text not null,
-  mime_type text not null,
-  file_size integer not null check (file_size > 0),
-  created_at timestamptz not null default now()
-);
-
 create table if not exists public.direct_messages (
   id uuid primary key default gen_random_uuid(),
   conversation_id uuid not null references public.conversations (id) on delete cascade,
@@ -1574,7 +1573,8 @@ create or replace function public.get_conversation_partner(
 returns table (
   user_id uuid,
   display_name text,
-  avatar_url text
+  avatar_url text,
+  last_seen_at timestamptz
 )
 language plpgsql
 security definer
@@ -1582,7 +1582,7 @@ set search_path = ''
 as $$
 begin
   return query
-  select p.user_id, pr.display_name, pr.avatar_url
+  select p.user_id, pr.display_name, pr.avatar_url, pr.last_seen_at
   from public.conversation_participants p
   join public.profiles pr on pr.id = p.user_id
   where p.conversation_id = p_conversation_id
@@ -3423,16 +3423,6 @@ begin
     raise exception 'You are not a participant in the source conversation.';
   end if;
 
-  if exists (
-    select 1 from public.conversation_participants
-    where conversation_id = v_source_conversation_id
-      and user_id = v_me
-      and is_muted = true
-      and (muted_until is null or muted_until > now())
-  ) then
-    raise exception 'You are muted in this conversation and cannot forward messages.';
-  end if;
-
   if not exists (
     select 1 from public.conversation_participants
     where conversation_id = p_target_conversation_id and user_id = v_me
@@ -3443,6 +3433,16 @@ begin
   insert into public.direct_messages (conversation_id, sender_id, body, attachment_id, reply_to_id)
   values (p_target_conversation_id, v_me, v_body, v_attachment_id, null)
   returning id into v_msg_id;
+
+  -- Create a message_attachments row in the target conversation so target chat
+  -- members can read both the attachment metadata and the storage file without
+  -- needing access to the source chat.
+  if v_attachment_id is not null then
+    insert into public.message_attachments (conversation_id, sender_id, storage_path, file_name, mime_type, file_size, created_at)
+    select p_target_conversation_id, v_me, ma.storage_path, ma.file_name, ma.mime_type, ma.file_size, now()
+    from public.message_attachments ma
+    where ma.id = v_attachment_id;
+  end if;
 
   insert into public.message_read_receipts (message_id, user_id)
   values (v_msg_id, v_me)

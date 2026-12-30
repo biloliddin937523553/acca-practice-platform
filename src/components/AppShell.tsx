@@ -125,6 +125,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   const inQuestionFlow =
     /^\/practice\/[^/]+$/.test(pathname) || pathname.startsWith('/review/session');
 
+  // Hide the bottom bar inside an open chat on mobile.
+  const inOpenChat =
+    pathname.startsWith('/messages/') && pathname.split('/').length >= 3;
+
   useEffect(() => {
     if (!moreOpen) return;
     const onKey = (event: KeyboardEvent) => {
@@ -235,7 +239,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <main className="page-container">{children}</main>
 
         <nav
-          className={`bottom-nav ${inQuestionFlow ? 'bottom-nav-hidden' : ''}`}
+          className={`bottom-nav ${inQuestionFlow || inOpenChat ? 'bottom-nav-hidden' : ''}`}
           aria-label="Mobile navigation"
         >
           {BOTTOM_MAIN_ITEMS.map((item) => {
