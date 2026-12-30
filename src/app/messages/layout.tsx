@@ -1,8 +1,10 @@
 'use client';
 
+import { usePathname } from 'next/navigation';
 import { useProgress } from '@/components/ProgressProvider';
 import { UserDirectory } from '@/components/UserDirectory';
 import { ConversationsList } from '@/components/ConversationsList';
+import { ArrowLeft } from 'lucide-react';
 
 export default function MessagesLayout({
   children,
@@ -11,17 +13,34 @@ export default function MessagesLayout({
 }) {
   const { user } = useProgress();
   const currentUserId = user?.id ?? '';
+  const pathname = usePathname();
+  const inConversation = pathname.startsWith('/messages/') && pathname.split('/').length >= 3;
 
   return (
     <div className="messages-layout">
-      <aside className="messages-sidebar">
+      <aside
+        className={`messages-sidebar${inConversation ? ' sidebar-hidden' : ''}`}
+      >
         <UserDirectory
           currentUserId={currentUserId}
           onStartChat={() => {}}
         />
         <ConversationsList currentUserId={currentUserId} />
       </aside>
-      <section className="messages-main">{children}</section>
+      <section className="messages-main">
+        {inConversation && (
+          <button
+            type="button"
+            className="messages-back"
+            onClick={() => window.history.back()}
+            aria-label="Back to conversations"
+          >
+            <ArrowLeft size={18} aria-hidden="true" />
+            <span>Back to conversations</span>
+          </button>
+        )}
+        {children}
+      </section>
     </div>
   );
 }

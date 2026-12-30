@@ -1,7 +1,7 @@
 'use client';
 
 import Image from 'next/image';
-import { memo, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { memo, useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Search, UserPlus } from 'lucide-react';
 import { useProgress } from '@/components/ProgressProvider';
 import {
@@ -10,10 +10,7 @@ import {
   createGroupConversation,
   uiErrorMessage,
 } from '@/lib/messaging';
-import { getSupabaseClient } from '@/lib/supabase/client';
-import type { ChatUser } from '@/types';
-
-interface DirectoryItemProps {
+import type { ChatUser } from '@/types';interface DirectoryItemProps {
   user: ChatUser;
   startingWith: string | null;
   setStartingWith: (id: string | null) => void;
@@ -33,7 +30,7 @@ const DirectoryItem = memo(
     return (
       <li key={u.id} className="directory-item">
         <div className="directory-item-main">
-          <span className={`avatar${u.isOnline ? ' online' : ''}`} aria-hidden="true">
+          <span className="avatar" aria-hidden="true">
             {u.avatarUrl ? (
               <Image src={u.avatarUrl} alt="" width={32} height={32} unoptimized />
             ) : (
@@ -44,6 +41,11 @@ const DirectoryItem = memo(
             <span className="directory-item-name">{u.displayName}</span>
             {u.email ? (
               <span className="directory-item-email">{u.email}</span>
+            ) : null}
+            {u.sharesChat && u.lastSeenAt ? (
+              <span className="directory-item-last-seen">
+                Last seen {new Date(u.lastSeenAt).toLocaleDateString([], { month: 'short', day: 'numeric' })}
+              </span>
             ) : null}
           </div>
         </div>
@@ -75,64 +77,27 @@ export function UserDirectory({
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [startingWith, setStartingWith] = useState<string | null>(null);
-  const [onlineIds, setOnlineIds] = useState<Set<string>>(new Set());
   const [creatingGroup, setCreatingGroup] = useState(false);
   const [groupName, setGroupName] = useState('');
   const [selectedMembers, setSelectedMembers] = useState<Set<string>>(new Set());
   const [groupCreating, setGroupCreating] = useState(false);
-  const presenceRef = useRef<ReturnType<NonNullable<ReturnType<typeof getSupabaseClient>>['channel']> | null>(null);
 
   const loadUsers = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const list = await getUserDirectory(currentUserId);
-      const withStatus = list.map((u) => ({
-        ...u,
-        isOnline: onlineIds.has(u.id),
-      }));
-      setUsers(withStatus);
+      setUsers(list);
     } catch (caught) {
       setError(uiErrorMessage(caught));
     } finally {
       setLoading(false);
     }
-  }, [currentUserId, onlineIds]);
+  }, [currentUserId]);
 
   useEffect(() => {
     if (!ready || !supabaseEnabled || !user) return;
     void Promise.resolve().then(() => loadUsers());
-
-    const supabase = getSupabaseClient();
-    if (!supabase) return;
-
-    let mounted = true;
-    const channel = supabase
-      .channel('users-online')
-      .on('presence', { event: 'sync' }, () => {
-        if (!mounted) return;
-        const state = channel.presenceState();
-        const ids = new Set<string>(
-          Object.values(state).flat().map((p) => String((p as { user_id?: unknown }).user_id)),
-        );
-        setOnlineIds(ids);
-      });
-
-    presenceRef.current = channel;
-
-    channel.subscribe(async (status) => {
-      if (status === 'SUBSCRIBED' && mounted) {
-        await channel.track({ user_id: user.id, online_at: new Date().toISOString() }).catch(() => {});
-      }
-    });
-
-    return () => {
-      mounted = false;
-      if (presenceRef.current) {
-        supabase.removeChannel(presenceRef.current);
-        presenceRef.current = null;
-      }
-    };
   }, [ready, supabaseEnabled, user, loadUsers]);
 
   const filtered = users.filter((u) =>

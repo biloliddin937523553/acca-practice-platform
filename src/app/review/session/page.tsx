@@ -7,6 +7,7 @@ import { ArrowLeft, CheckCircle2 } from 'lucide-react';
 import { LoadingState } from '@/components/LoadingState';
 import { useProgress } from '@/components/ProgressProvider';
 import { StudySession } from '@/components/StudySession';
+import { isReviewDue } from '@/lib/attempts';
 import { getDefaultPaper, getPaperById, getQuestionsByIds } from '@/lib/questions';
 
 function ReviewSessionContent() {
@@ -19,6 +20,7 @@ function ReviewSessionContent() {
 
   const orderedIds = reviewQueue
     .filter((item) => item.paperId === paper.id)
+    .filter((item) => isReviewDue(item))
     .sort(
       (a, b) => new Date(b.lastWrongAt).getTime() - new Date(a.lastWrongAt).getTime(),
     )

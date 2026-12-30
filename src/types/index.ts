@@ -276,6 +276,7 @@ export interface Conversation {
   groupInfo?: GroupInfo | null;
   isPinned?: boolean;
   isArchived?: boolean;
+  isMuted?: boolean;
 }
 
 export interface ConversationParticipant {
@@ -283,6 +284,8 @@ export interface ConversationParticipant {
   userId: string;
   joinedAt: string;
   role: 'admin' | 'member';
+  isMuted?: boolean;
+  mutedUntil?: string | null;
 }
 
 /** A resolved direct-message attachment (signed URL + file info). */
@@ -332,8 +335,8 @@ export interface ChatUser {
   avatarUrl: string | null;
   role: string | null;
   isBanned: boolean | null;
-  isOnline?: boolean;
   lastSeenAt?: string | null;
+  sharesChat?: boolean;
 }
 
 /** Extended profile with avatar URL. */
