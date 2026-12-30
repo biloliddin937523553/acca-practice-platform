@@ -1595,7 +1595,7 @@ begin
 
   if not exists (
     select 1 from public.conversation_participants
-    where conversation_id = p_conversation_id and user_id = v_me
+    where conversation_id = p_conversation_id and conversation_participants.user_id = v_me
   ) then
     raise exception 'You are not a participant in this conversation.';
   end if;
@@ -3394,7 +3394,7 @@ begin
 
   if not exists (
     select 1 from public.conversation_participants me
-    where me.conversation_id = p_conversation_id and me.user_id = v_me
+    where me.conversation_id = v_conversation_id and me.user_id = v_me
   ) then
     raise exception 'You are not a participant in this conversation.';
   end if;
