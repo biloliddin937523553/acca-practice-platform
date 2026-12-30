@@ -2761,6 +2761,10 @@ on conflict (id) do update
       allowed_mime_types = array['image/png', 'image/webp', 'image/gif', 'image/jpeg'];
 
 -- Default sticker pack (Telegram-style emoji stickers as inline SVG data URIs).
+-- Seed only when the catalog is empty so re-running this file does not duplicate stickers.
+do $$
+begin
+if not exists (select 1 from public.stickers) then
 insert into public.stickers (id, emoji, file_name, file_url, mime_type, file_size)
 values
   (gen_random_uuid(), '😂', 'laugh.svg', 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><rect width="128" height="128" rx="24" fill="%23ffe082"/><text x="50%" y="80%" font-size="72" text-anchor="middle" dominant-baseline="middle">%F0%9F%98%82</text></svg>', 'image/svg+xml', 512),
@@ -2775,6 +2779,8 @@ values
   (gen_random_uuid(), '🎉', 'party.svg', 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><rect width="128" height="128" rx="24" fill="%23f3e5f5"/><text x="50%" y="80%" font-size="72" text-anchor="middle" dominant-baseline="middle">%F0%9F%8E%89</text></svg>', 'image/svg+xml', 512),
   (gen_random_uuid(), '👏', 'applause.svg', 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><rect width="128" height="128" rx="24" fill="%23e8f5e9"/><text x="50%" y="80%" font-size="72" text-anchor="middle" dominant-baseline="middle">%F0%9F%91%8F</text></svg>', 'image/svg+xml', 512),
   (gen_random_uuid(), '🔥', 'fire.svg', 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><rect width="128" height="128" rx="24" fill="%23fff3e0"/><text x="50%" y="80%" font-size="72" text-anchor="middle" dominant-baseline="middle">%F0%9F%94%A5</text></svg>', 'image/svg+xml', 512);
+end if;
+end $$;
 
 drop policy if exists "stickers_select_public" on storage.objects;
 create policy "stickers_select_public"
