@@ -335,7 +335,6 @@ export interface ChatUser {
   avatarUrl: string | null;
   role: string | null;
   isBanned: boolean | null;
-  isOnline?: boolean;
   lastSeenAt?: string | null;
   sharesChat?: boolean;
 }
