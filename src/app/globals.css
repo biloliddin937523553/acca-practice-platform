@@ -8036,3 +8036,9 @@ code {
   color: var(--primary-strong);
   border-color: var(--primary);
 }
+
+.admin-modal .admin-dialog {
+  position: relative;
+  z-index: 61;
+  width: min(900px, 100%);
+}
