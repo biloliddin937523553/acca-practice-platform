@@ -2,11 +2,33 @@
 
 import Link from 'next/link';
 import Image from 'next/image';
-import { useState } from 'react';
-import { ArrowLeft, CheckCircle2, Image as ImageIcon, Upload } from 'lucide-react';
+import { useCallback, useSyncExternalStore, useState } from 'react';
+import { ArrowLeft, CheckCircle2, Image as ImageIcon, Sun, Moon, Monitor, Upload } from 'lucide-react';
 import { LoadingState } from '@/components/LoadingState';
 import { useProgress } from '@/components/ProgressProvider';
 import { uploadAvatar, uiErrorMessage } from '@/lib/messaging';
+
+type Theme = 'light' | 'dark' | 'system';
+
+const THEME_KEY = 'reconcile-theme';
+
+const themeListeners = new Set<() => void>();
+
+function subscribeToTheme(callback: () => void): () => void {
+  themeListeners.add(callback);
+  return () => themeListeners.delete(callback);
+}
+
+function readSavedTheme(): Theme {
+  if (typeof localStorage === 'undefined') return 'system';
+  const saved = localStorage.getItem(THEME_KEY) as Theme | null;
+  if (saved && ['light', 'dark', 'system'].includes(saved)) return saved;
+  return 'system';
+}
+
+function notifyThemeListeners() {
+  for (const listener of themeListeners) listener();
+}
 
 export default function SettingsPage() {
   const {
@@ -21,6 +43,19 @@ export default function SettingsPage() {
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const theme = useSyncExternalStore(subscribeToTheme, readSavedTheme, () => 'system');
+
+  // Persist theme changes
+  const saveTheme = useCallback(
+    (next: Theme) => {
+      localStorage.setItem(THEME_KEY, next);
+      window.dispatchEvent(
+        new CustomEvent('reconcile-theme-change', { detail: next })
+      );
+      notifyThemeListeners();
+    },
+    []
+  );
 
   if (!ready) return <LoadingState label="Loading settings…" />;
 
@@ -70,6 +105,12 @@ export default function SettingsPage() {
       setUploading(false);
       event.target.value = '';
     }
+  };
+
+  const themeLabel = (t: Theme) => {
+    if (t === 'system') return 'System';
+    if (t === 'dark') return 'Dark';
+    return 'Light';
   };
 
   return (
@@ -132,6 +173,42 @@ export default function SettingsPage() {
             <div className="profile-field">
               <label>Email</label>
               <span className="profile-field-value">{email ?? 'No email on file'}</span>
+            </div>
+          </div>
+        </section>
+
+        <section className="card settings-appearance-card">
+          <div className="settings-card-head">
+            <h2>Appearance</h2>
+            <p>Choose how the app looks on your device.</p>
+          </div>
+
+          <div className="settings-section-body">
+            <div className="theme-select">
+              <label className="theme-select-label">Theme</label>
+              <div className="theme-options">
+                {(['light', 'dark', 'system'] as Theme[]).map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    role="radio"
+                    aria-checked={theme === t}
+                    className={`theme-option${theme === t ? ' theme-option--active' : ''}`}
+                    onClick={() => saveTheme(t)}
+                  >
+                    <span className="theme-option-icon">
+                      {t === 'system' ? (
+                        <Monitor size={16} aria-hidden="true" />
+                      ) : t === 'dark' ? (
+                        <Moon size={16} aria-hidden="true" />
+                      ) : (
+                        <Sun size={16} aria-hidden="true" />
+                      )}
+                    </span>
+                    <span className="theme-option-name">{themeLabel(t)}</span>
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
         </section>
